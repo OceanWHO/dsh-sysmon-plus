@@ -28,16 +28,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 
 1. 打印当前诊断：DSH profile、LHM 端口、LHM Web 状态、发现已有的 LHM 目录、是否管理员。
 2. **LHM**
-   - `http://127.0.0.1:<Port>/data.json` 已经可用 → 跳过 LHM 的安装/启动（不会碰它）。
+   - `http://127.0.0.1:<Port>/data.json` 已经可用 → 跳过下载/安装，但**仍会检查并补齐自启 + 托盘设置**（配置/任务都 OK 时不会重启 LHM）。
    - 否则：使用已找到的自带安装（计划任务动作、运行中进程、常见目录）；找不到则：
      - 下载 `https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v0.9.6/LibreHardwareMonitor.zip`
        到 `%TEMP%`；
      - 对 0.9.6 校验 SHA-256 `086D9F1B…C001`（官方资产值）；
      - 解压到 `%LOCALAPPDATA%\Programs\LibreHardwareMonitor`（也可用 `-LhmDir` 指定）；
      - 写入 `LibreHardwareMonitor.config`：`runWebServerMenuItem=true`、`listenerIp=127.0.0.1`、`listenerPort=<Port>`、
-       `authenticationEnabled=false`、`startMinMenuItem=true` 等。
-   - 如果计划任务 `LibreHardwareMonitor` 不存在或指向别的 exe → 注册 **AtLogOn、Highest、Interactive** 的计划任务；
-   - 启动 LHM（优先 `Start-ScheduledTask`），最多等 40 秒直到 `/data.json` 返回 200。
+       `authenticationEnabled=false`、`startMinMenuItem=true`（启动最小化）、`minTrayMenuItem=true`（最小化到托盘）、
+       `minCloseMenuItem=true`（关闭时最小化到托盘）。
+   - 每次都会检查计划任务 `LibreHardwareMonitor`：不存在、被禁用或指向别的 exe → 重新注册 **AtLogOn、Highest、Interactive**；
+   - 如果重写了 config 且 LHM 正在运行 → 自动重启 LHM 让托盘设置生效；否则未在运行时启动它（优先 `Start-ScheduledTask`），最多等 40 秒直到 `/data.json` 返回 200。
 3. **dsh-sysmon-plus 插件**
    - 通过 `DSH_NODE_EXECUTABLE`（`DSH NEXT.exe`，设置 `ELECTRON_RUN_AS_NODE=1`）运行
      `$env:DSH_INSTALL_DIR\lib\desktop-cli.js plugin --profile <profile> add <spec>`；
@@ -50,12 +51,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 - 下载/解压 LHM 到用户目录不需要管理员。
 - **注册 Highest 的登录计划任务需要管理员**：若当前不是管理员且确实需要装/起 LHM，脚本会用 `Start-Process ... -Verb RunAs`
   重新拉起自己，Windows 会弹一次 UAC，点“是”即可。
-- 如果 LHM 已经健康且计划任务已存在，脚本不会提权，也不会重启/改动 LHM。
+- 如果 LHM 已经健康、托盘配置已 OK 且计划任务存在并指向它 → 脚本不需要提权，也不会重启 LHM。
+- 只要需要补写配置/注册任务/启动 LHM（包括 LHM 健康但配置缺托盘项的情况）→ 会弹一次 UAC 提权；提权后若 config 有变更会重启 LHM。
 - 取消 UAC 后退出；重新运行同一条命令即可。也可以手动先以管理员打开 PowerShell 再运行。
 
 ### LHM 的开机自启与系统托盘（`install.ps1` 自动设置）
 
-`install.ps1` 在安装/修复 LHM 时会同时做三件事：
+每次运行 `install.ps1`（不带 `-SkipLhm`，**即使 LHM 已在运行**）都会检查并补齐这三件事：
 
 1. **写入托盘配置**（`<LhmDir>\LibreHardwareMonitor.config`）：
    - `startMinMenuItem=true` → **Start Minimized**（启动时最小化）
@@ -83,10 +85,10 @@ Select-String "$env:LOCALAPPDATA\Programs\LibreHardwareMonitor\LibreHardwareMoni
 
 注意事项：
 
-- `-NoAutostart` 不会注册计划任务；`-NoStart` 不会启动 LHM。
-- **如果 LHM 已经健康（`/data.json` 200）且计划任务存在，脚本会跳过 LHM 阶段，不会改写现有配置**（不改动你已有的设置）。
-  想套用本套托盘+自启设置：可先用管理员停掉 LHM 并 `Unregister-ScheduledTask -TaskName LibreHardwareMonitor`，再运行 `.\install.ps1 -SkipPlugin`；
-  或手动在 LHM 的 Options 里勾选 Start Minimized / Minimize To Tray / Minimize On Close，并按第 4.1 节建最高权限登录任务。
+- `-NoAutostart` 不会注册计划任务；`-NoStart` 只写配置、不启动/重启 LHM。
+- **已有健康 LHM 也会被检查并补齐**：`LibreHardwareMonitor.config` 缺项或不一致 → 重写；计划任务缺失/被禁用/指向别的 exe → 重新注册；
+  配置被改写且 LHM 在运行时 → 重启 LHM 应用设置（因此可能再弹一次 UAC）。
+- 如果因为权限/环境原因不想自动处理：也可以手动在 LHM 的 Options 里勾选 Start Minimized / Minimize To Tray / Minimize On Close，并按第 4.1 节建最高权限登录任务。
 - 不建议用 LHM 自带的 “Run On Windows Startup”：它开机时不提权，读不到传感器（温度/风扇缺失）。
 - LHM 必须以管理员（Highest）运行；否则部分传感器不会出现。
 

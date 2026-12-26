@@ -135,7 +135,29 @@ function Write-LhmConfig {
   </appSettings>
 </configuration>
 "@
+  $old = $null
+  if (Test-Path -LiteralPath $cfg) { $old = [System.IO.File]::ReadAllText($cfg) }
+  if ($old -and (($old -replace "`r`n", "`n").Trim() -ceq ($xml -replace "`r`n", "`n").Trim())) { return $false }
   [System.IO.File]::WriteAllText($cfg, $xml, (New-Object System.Text.UTF8Encoding($false)))
+  return $true
+}
+
+function Test-LhmConfigGood {
+  param([string]$Dir, [int]$ListenPort)
+  $cfg = Join-Path $Dir 'LibreHardwareMonitor.config'
+  if (-not (Test-Path -LiteralPath $cfg)) { return $false }
+  $t = [System.IO.File]::ReadAllText($cfg)
+  $pats = @(
+    'runWebServerMenuItem"\s+value="true"',
+    'listenerIp"\s+value="127\.0\.0\.1"',
+    ('listenerPort"\s+value="' + $ListenPort + '"'),
+    'authenticationEnabled"\s+value="false"',
+    'startMinMenuItem"\s+value="true"',
+    'minTrayMenuItem"\s+value="true"',
+    'minCloseMenuItem"\s+value="true"'
+  )
+  foreach ($pat in $pats) { if ($t -notmatch $pat) { return $false } }
+  return $true
 }
 
 function Register-LhmTask {
@@ -229,6 +251,13 @@ if (-not $SkipLhm) {
 }
 $lhmTask = Get-LhmTask
 $lhmTaskOk = ($null -ne $lhmTask -and $lhmTask.State -ne 'Disabled')
+$lhmConfigOk = $true
+if (-not $SkipLhm -and $lhmDirFound) { $lhmConfigOk = Test-LhmConfigGood -Dir $lhmDirFound -ListenPort $Port }
+$lhmTaskPointsHere = $false
+if ($lhmTaskOk -and $lhmDirFound -and $lhmTask.Actions -and $lhmTask.Actions.Count -gt 0) {
+  $lhmTaskPointsHere = (($lhmTask.Actions[0].Execute -replace '"', '') -ieq (Join-Path $lhmDirFound 'LibreHardwareMonitor.exe'))
+}
+$lhmTrayCfgState = if ($SkipLhm) { 'skipped' } elseif ($lhmConfigOk) { 'OK (StartMin + MinTray + MinClose)' } else { 'needs update' }
 
 Write-Host ''
 Write-Host '== dsh-sysmon-plus installer ==' -ForegroundColor Cyan
@@ -237,16 +266,17 @@ Write-Host ('  LHM port       : ' + $Port)
 Write-Host ('  LHM web now    : ' + $(if ($lhmWeb) { 'OK' } else { 'not available' }))
 Write-Host ('  LHM dir found  : ' + $(if ($lhmDirFound) { $lhmDirFound } else { '(none)' }))
 Write-Host ('  LHM autostart  : ' + $(if ($lhmTaskOk) { 'scheduled task present' } else { 'missing/disabled' }))
+Write-Host ('  LHM tray cfg   : ' + $lhmTrayCfgState)
 Write-Host ('  administrator  : ' + $isAdmin)
 Write-Host ('  plugin spec    : ' + $pluginSpecFinal)
 Write-Host ''
 
 if ($DryRun) {
   if (-not $SkipLhm) {
-    if ($lhmWeb) { Write-Host '[DryRun] LHM is healthy - would skip LHM install/start.' }
+    if ($lhmWeb) { Write-Host '[DryRun] LHM is healthy - would still verify/apply autostart + tray config.' }
     else {
       if (-not $lhmDirFound) { Write-Host ('[DryRun] would download/extract LibreHardwareMonitor v' + $LhmVersion + ' to ' + $(if ($LhmDir) { $LhmDir } else { (Join-Path $env:LOCALAPPDATA 'Programs\LibreHardwareMonitor') })) }
-      Write-Host ('[DryRun] would write LibreHardwareMonitor.config (127.0.0.1:' + $Port + ', web server on, auth off, start minimized)')
+      Write-Host ('[DryRun] would write LibreHardwareMonitor.config (127.0.0.1:' + $Port + ', web server on, auth off, Start Minimized + Minimize To Tray + Minimize On Close)')
       if (-not $NoAutostart) { Write-Host '[DryRun] would register the AtLogOn scheduled task LibreHardwareMonitor (Highest) if missing' }
       if (-not $NoStart) { Write-Host ('[DryRun] would start LHM and wait for http://127.0.0.1:' + $Port + '/data.json') }
     }
@@ -260,7 +290,7 @@ if ($DryRun) {
 # Maybe self-elevate (only when LHM setup actually needs Administrator rights)
 # ---------------------------------------------------------------------------
 if (-not $SkipLhm -and -not $isAdmin -and -not $NoElevate) {
-  $needElevation = (-not $lhmWeb) -or ((-not $NoAutostart) -and (-not $lhmTaskOk))
+  $needElevation = (-not $lhmWeb) -or (-not $lhmDirFound) -or (-not $lhmConfigOk) -or ((-not $NoAutostart) -and ((-not $lhmTaskOk) -or (-not $lhmTaskPointsHere)))
   if ($needElevation) {
     Write-Step 'Administrator privileges are needed for LibreHardwareMonitor setup. Relaunching elevated (approve the UAC prompt)...'
     $selfText = $null
@@ -291,59 +321,68 @@ if (-not $SkipLhm -and -not $isAdmin -and -not $NoElevate) {
 # 1) LibreHardwareMonitor
 # ---------------------------------------------------------------------------
 if (-not $SkipLhm) {
-  if (-not $lhmWeb) {
-    if (-not $lhmDirFound) {
-      $targetDir = if ($LhmDir) { $LhmDir } else { Join-Path $env:LOCALAPPDATA 'Programs\LibreHardwareMonitor' }
-      Write-Step ('Installing LibreHardwareMonitor v' + $LhmVersion + ' to ' + $targetDir)
-      New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+  if (-not $lhmDirFound) {
+    $targetDir = if ($LhmDir) { $LhmDir } else { Join-Path $env:LOCALAPPDATA 'Programs\LibreHardwareMonitor' }
+    Write-Step ('Installing LibreHardwareMonitor v' + $LhmVersion + ' to ' + $targetDir)
+    New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
 
-      $zipToUse = $LhmZip
-      if (-not $zipToUse) {
-        $zipToUse = Join-Path $env:TEMP ('LibreHardwareMonitor-' + $LhmVersion + '.zip')
-        $url = 'https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v' + $LhmVersion + '/LibreHardwareMonitor.zip'
-        Write-Step ('Downloading ' + $url)
-        try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
-        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zipToUse
-      }
-      if (-not (Test-Path -LiteralPath $zipToUse)) { throw ('LHM zip not found: ' + $zipToUse) }
+    $zipToUse = $LhmZip
+    if (-not $zipToUse) {
+      $zipToUse = Join-Path $env:TEMP ('LibreHardwareMonitor-' + $LhmVersion + '.zip')
+      $url = 'https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v' + $LhmVersion + '/LibreHardwareMonitor.zip'
+      Write-Step ('Downloading ' + $url)
+      try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
+      Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zipToUse
+    }
+    if (-not (Test-Path -LiteralPath $zipToUse)) { throw ('LHM zip not found: ' + $zipToUse) }
 
-      if ($LhmVersion -eq '0.9.6') {
-        $expect = '086D9F1B5A99E643EDC2CFAAAC16051685B551E4C5AC0B32A57C58C0E529C001'
-        $actual = (Get-FileHash -LiteralPath $zipToUse -Algorithm SHA256).Hash
-        if ($actual -ne $expect) { throw ('LibreHardwareMonitor zip SHA-256 mismatch: ' + $actual) }
-        Write-Ok 'LHM zip SHA-256 verified (v0.9.6)'
-      }
-      Expand-Archive -LiteralPath $zipToUse -DestinationPath $targetDir -Force
-      if (-not (Test-Path -LiteralPath (Join-Path $targetDir 'LibreHardwareMonitor.exe'))) { throw 'LHM archive did not contain LibreHardwareMonitor.exe' }
-      Write-Ok ('LHM extracted to ' + $targetDir)
-      $lhmDirFound = $targetDir
+    if ($LhmVersion -eq '0.9.6') {
+      $expect = '086D9F1B5A99E643EDC2CFAAAC16051685B551E4C5AC0B32A57C58C0E529C001'
+      $actual = (Get-FileHash -LiteralPath $zipToUse -Algorithm SHA256).Hash
+      if ($actual -ne $expect) { throw ('LibreHardwareMonitor zip SHA-256 mismatch: ' + $actual) }
+      Write-Ok 'LHM zip SHA-256 verified (v0.9.6)'
+    }
+    Expand-Archive -LiteralPath $zipToUse -DestinationPath $targetDir -Force
+    if (-not (Test-Path -LiteralPath (Join-Path $targetDir 'LibreHardwareMonitor.exe'))) { throw 'LHM archive did not contain LibreHardwareMonitor.exe' }
+    Write-Ok ('LHM extracted to ' + $targetDir)
+    $lhmDirFound = $targetDir
+  } else {
+    Write-Ok ('Found LibreHardwareMonitor: ' + $lhmDirFound)
+  }
+
+  Write-Step ('Ensuring LibreHardwareMonitor.config (web 127.0.0.1:' + $Port + '; Start Minimized + Minimize To Tray + Minimize On Close)')
+  $cfgChanged = Write-LhmConfig -Dir $lhmDirFound -ListenPort $Port
+  if ($cfgChanged) { Write-Ok 'LibreHardwareMonitor.config updated (web + tray settings).' } else { Write-Ok 'LibreHardwareMonitor.config already has the required web + tray settings.' }
+
+  $lhmTask = Get-LhmTask
+  $lhmTaskOk = ($null -ne $lhmTask -and $lhmTask.State -ne 'Disabled')
+  $taskPointsHere = $false
+  if ($lhmTaskOk -and $lhmTask.Actions -and $lhmTask.Actions.Count -gt 0) {
+    $taskExe = $lhmTask.Actions[0].Execute -replace '"', ''
+    $taskPointsHere = ($taskExe -ieq (Join-Path $lhmDirFound 'LibreHardwareMonitor.exe'))
+  }
+  if (-not $NoAutostart -and (-not $lhmTaskOk -or -not $taskPointsHere)) {
+    if (Test-IsAdmin) {
+      Write-Step 'Registering AtLogOn scheduled task LibreHardwareMonitor (Highest)...'
+      Register-LhmTask -Dir $lhmDirFound
+      Write-Ok 'Scheduled task registered.'
     } else {
-      Write-Ok ('Using existing LibreHardwareMonitor: ' + $lhmDirFound)
+      Write-WarnMsg 'Cannot register the scheduled task without elevation. Rerun as Administrator if autostart is needed.'
     }
+  } elseif ($lhmTaskOk -and $taskPointsHere) {
+    Write-Ok 'Autostart scheduled task already present (AtLogOn, Highest).'
+  }
 
-    Write-Step ('Writing LibreHardwareMonitor.config (web server on 127.0.0.1:' + $Port + ', auth off, start minimized)')
-    Write-LhmConfig -Dir $lhmDirFound -ListenPort $Port
+  $wasWeb = Test-LhmWeb $Port
+  if ($wasWeb -and $cfgChanged -and -not $NoStart) {
+    Write-Step 'Restarting LibreHardwareMonitor to apply the new tray settings...'
+    try { Stop-ScheduledTask -TaskName $LhmTaskName -ErrorAction Stop } catch { }
+    try { Get-Process -Name 'LibreHardwareMonitor' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction Stop } catch { Write-WarnMsg ('Could not stop old LHM process: ' + $_.Exception.Message) }
+    Start-Sleep -Seconds 2
+  }
 
-    $lhmTask = Get-LhmTask
-    $lhmTaskOk = ($null -ne $lhmTask -and $lhmTask.State -ne 'Disabled')
-    $taskPointsHere = $false
-    if ($lhmTaskOk -and $lhmTask.Actions -and $lhmTask.Actions.Count -gt 0) {
-      $taskExe = $lhmTask.Actions[0].Execute -replace '"', ''
-      $taskPointsHere = ($taskExe -ieq (Join-Path $lhmDirFound 'LibreHardwareMonitor.exe'))
-    }
-    if (-not $NoAutostart -and (-not $lhmTaskOk -or -not $taskPointsHere)) {
-      if (Test-IsAdmin) {
-        Write-Step 'Registering AtLogOn scheduled task LibreHardwareMonitor (Highest)...'
-        Register-LhmTask -Dir $lhmDirFound
-        Write-Ok 'Scheduled task registered.'
-      } else {
-        Write-WarnMsg 'Cannot register the scheduled task without elevation. Rerun as Administrator if autostart is needed.'
-      }
-    } elseif ($lhmTaskOk -and $taskPointsHere) {
-      Write-Ok 'Autostart scheduled task already present.'
-    }
-
-    if (-not $NoStart) {
+  if (-not $NoStart) {
+    if (-not (Test-LhmWeb $Port)) {
       Write-Step 'Starting LibreHardwareMonitor...'
       if (Test-IsAdmin) { try { Start-ScheduledTask -TaskName $LhmTaskName -ErrorAction Stop } catch { } }
       if (-not (Test-LhmWeb $Port)) {
@@ -355,10 +394,16 @@ if (-not $SkipLhm) {
         Start-Sleep -Seconds 1
       }
       if ($ok) { Write-Ok ('LHM web is up: http://127.0.0.1:' + $Port + '/data.json') }
-      else { Write-WarnMsg ('LHM web did not respond within 40s at http://127.0.0.1:' + $Port + '/data.json. Check the LibreHardwareMonitor window / Task Scheduler, then rerun with -SkipLhm to install the plugin.') }
+      else { Write-WarnMsg ('LHM web did not respond within 40s at http://127.0.0.1:' + $Port + '/data.json. Check LibreHardwareMonitor / Task Scheduler, then rerun.') }
+    } else {
+      Write-Ok ('LHM web is up: http://127.0.0.1:' + $Port + '/data.json')
     }
+  }
+
+  if (Test-LhmConfigGood -Dir $lhmDirFound -ListenPort $Port) {
+    Write-Ok 'LHM tray settings verified: Start Minimized + Minimize To Tray + Minimize On Close.'
   } else {
-    Write-Ok ('LibreHardwareMonitor already serving http://127.0.0.1:' + $Port + '/data.json - skipped LHM setup.')
+    Write-WarnMsg 'LHM tray settings could not be verified in LibreHardwareMonitor.config.'
   }
 }
 

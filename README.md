@@ -78,10 +78,12 @@ irm https://raw.githubusercontent.com/OceanWHO/dsh-sysmon-plus/main/install.ps1 
   ```
 
   Windows 11 的托盘图标在右下角 `^` 展开区里。如果不是 Running 或看不到图标，重新运行 `install.ps1`（如 `.\install.ps1 -SkipPlugin`）。
-- 注意：`-NoAutostart` 不会注册计划任务；**已有健康 LHM 时脚本会跳过 LHM 配置阶段（不改写你现有的设置）**。
-  若你的 LHM 是手动装的、想用这套自启+托盘设置：先 `Unregister-ScheduledTask -TaskName LibreHardwareMonitor`（或手动停掉 LHM），
-  再运行 `install.ps1 -SkipPlugin` 重新配置；也可以直接打开 LHM → Options，手动勾选 Start Minimized / Minimize To Tray / Minimize On Close，
-  再按 [docs/INSTALL.md](docs/INSTALL.md) 第 4.1 节建计划任务（自带 “Run On Windows Startup” 不能提权，读不到传感器，不推荐）。
+- 每次运行 `install.ps1`（不带 `-SkipLhm`）都会**检查并补齐**这套设置，即使 LHM 已健康在运行：
+  - `LibreHardwareMonitor.config` 缺少或不一致 → 重写（三项托盘设置 + Web 设置）；
+  - 计划任务缺失 / 被禁用 / 指向别的 exe → 重新注册（AtLogOn + Highest + Interactive）；
+  - 如果改写了配置且 LHM 正在运行 → 自动重启 LHM 让托盘设置生效（需要管理员，可能再弹一次 UAC）。
+- `-NoAutostart` 不注册计划任务；`-NoStart` 只写配置、不启动/重启 LHM。
+- 也可直接打开 LHM → Options，手动勾选 Start Minimized / Minimize To Tray / Minimize On Close（手动计划任务见 [docs/INSTALL.md](docs/INSTALL.md) 第 4.1 节；LHM 自带 “Run On Windows Startup” 不能提权，读不到传感器，不推荐）。
 
 ### 没有 LHM 手动操作？
 
