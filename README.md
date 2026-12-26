@@ -41,9 +41,11 @@ irm https://raw.githubusercontent.com/OceanWHO/dsh-sysmon-plus/main/install.ps1 
 1. **LibreHardwareMonitor（LHM）**
    - 若 `http://127.0.0.1:8085/data.json` 已可用，直接复用现有的 LHM，不重复安装；
    - 否则复用已有安装（计划任务 / 进程 / 常见目录），仍找不到就下载官方 **v0.9.6** zip（校验 SHA-256）
-     解压到 `%LOCALAPPDATA%\Programs\LibreHardwareMonitor`，并写入 Web 配置：
-     `127.0.0.1:8085`、Web 服务器开启、`authenticationEnabled=false`、启动最小化；
-   - 注册名为 `LibreHardwareMonitor` 的 **登录时启动、最高权限** 计划任务并立即启动；
+     解压到 `%LOCALAPPDATA%\Programs\LibreHardwareMonitor`，并写入 Web + 托盘配置：
+     `127.0.0.1:8085`、Web 服务器开启、`authenticationEnabled=false`；
+     **`startMinMenuItem=true`（启动最小化）、`minTrayMenuItem=true`（最小化到系统托盘）、`minCloseMenuItem=true`（关闭时最小化到托盘）**；
+   - 注册名为 `LibreHardwareMonitor` 的 **登录时自动启动、最高权限** 计划任务并立即启动：以后登录 Windows 后 LHM
+     会以最高权限自动在**系统托盘**里运行（不弹主窗口），Web 服务保持在线；
      创建计划任务需要管理员权限，脚本会自动弹 **一次 UAC** 提权（取消则退出，可重跑同一命令）。
 2. **dsh-sysmon-plus 插件**
    - 用当前 DSH profile 的 CLI 安装/升级：`dsh plugin --profile desktop add git+https://github.com/OceanWHO/dsh-sysmon-plus.git`
@@ -59,6 +61,27 @@ irm https://raw.githubusercontent.com/OceanWHO/dsh-sysmon-plus/main/install.ps1 
 
 更多参数（`-SkipLhm`、`-SkipPlugin`、`-DshProfile web`、`-LhmDir`、`-LhmZip`、`-Port`、`-NoAutostart`、`-NoStart`、`-DryRun` 等）
 和手动安装步骤见 [docs/INSTALL.md](docs/INSTALL.md)。
+
+### LHM 的开机自启与系统托盘（install.ps1 自动设置）
+
+- 计划任务 **`LibreHardwareMonitor`**：登录（AtLogOn）时触发、当前用户 Interactive、**RunLevel Highest**、动作是
+  `…\LibreHardwareMonitor.exe`，注册后立即 `Start-ScheduledTask`。
+- `LibreHardwareMonitor.config` 里写入：`startMinMenuItem=true`（Start Minimized）、`minTrayMenuItem=true`（Minimize To Tray）、
+  `minCloseMenuItem=true`（Minimize On Close）。
+- 效果：登录 Windows 后 LHM **自动在系统托盘运行**（不弹主窗口），关掉主窗口也只是收回到托盘，Web 服务一直在；
+  真要退出请用托盘图标右键 → Exit（退出后系统磁贴和温度芯片会读不到数据）。
+- 确认：
+
+  ```powershell
+  Get-ScheduledTask -TaskName LibreHardwareMonitor | Select-Object TaskName, State   # 应为 Running
+  Get-Process LibreHardwareMonitor | Select-Object Id, MainWindowTitle             # 压缩后台运行（主窗口标题为空）
+  ```
+
+  Windows 11 的托盘图标在右下角 `^` 展开区里。如果不是 Running 或看不到图标，重新运行 `install.ps1`（如 `.\install.ps1 -SkipPlugin`）。
+- 注意：`-NoAutostart` 不会注册计划任务；**已有健康 LHM 时脚本会跳过 LHM 配置阶段（不改写你现有的设置）**。
+  若你的 LHM 是手动装的、想用这套自启+托盘设置：先 `Unregister-ScheduledTask -TaskName LibreHardwareMonitor`（或手动停掉 LHM），
+  再运行 `install.ps1 -SkipPlugin` 重新配置；也可以直接打开 LHM → Options，手动勾选 Start Minimized / Minimize To Tray / Minimize On Close，
+  再按 [docs/INSTALL.md](docs/INSTALL.md) 第 4.1 节建计划任务（自带 “Run On Windows Startup” 不能提权，读不到传感器，不推荐）。
 
 ### 没有 LHM 手动操作？
 

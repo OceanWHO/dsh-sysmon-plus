@@ -53,6 +53,43 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 - 如果 LHM 已经健康且计划任务已存在，脚本不会提权，也不会重启/改动 LHM。
 - 取消 UAC 后退出；重新运行同一条命令即可。也可以手动先以管理员打开 PowerShell 再运行。
 
+### LHM 的开机自启与系统托盘（`install.ps1` 自动设置）
+
+`install.ps1` 在安装/修复 LHM 时会同时做三件事：
+
+1. **写入托盘配置**（`<LhmDir>\LibreHardwareMonitor.config`）：
+   - `startMinMenuItem=true` → **Start Minimized**（启动时最小化）
+   - `minTrayMenuItem=true` → **Minimize To Tray**（最小化到系统托盘）
+   - `minCloseMenuItem=true` → **Minimize On Close**（关闭窗口时最小化到托盘，不退出）
+   - 同时还有 `runWebServerMenuItem=true`、`listenerIp=127.0.0.1`、`listenerPort=<Port>`、`authenticationEnabled=false`
+2. **注册登录计划任务** `LibreHardwareMonitor`：AtLogOn 触发、当前用户 Interactive、**RunLevel Highest**，动作是 `…\LibreHardwareMonitor.exe`（工作目录 = LHM 目录）。
+3. **立即启动**（`Start-ScheduledTask`），并最多等 40 秒直到 `http://127.0.0.1:<Port>/data.json` 返回 200。
+
+效果：
+
+- 每次登录 Windows，LHM 都以最高权限在**系统托盘**里自动运行（**不弹主窗口**）；Windows 11 在右下角 `^` 展开区看图。
+- 关闭 LHM 主窗口 = 收回到托盘，Web 服务仍在线；真正退出请在托盘图标右键 → Exit（退出后系统磁贴和温度芯片会显示 `—`）。
+- 任务管理器/命令行能看到 `LibreHardwareMonitor.exe` 在运行，主窗口标题为空、`MainWindowHandle=0` 即为托盘态。
+
+确认：
+
+```powershell
+Get-ScheduledTask -TaskName LibreHardwareMonitor | Select-Object TaskName, State   # 应为 Running
+Get-Process LibreHardwareMonitor | Select-Object Id, MainWindowTitle
+Select-String "$env:LOCALAPPDATA\Programs\LibreHardwareMonitor\LibreHardwareMonitor.config" -Pattern 'startMinMenuItem|minTrayMenuItem|minCloseMenuItem'
+```
+
+若状态不是 Running / 没有托盘图标 / 配置不对：重新运行 `install.ps1`（例如 `.\install.ps1 -SkipPlugin`）即可重新写配置并注册、启动任务。
+
+注意事项：
+
+- `-NoAutostart` 不会注册计划任务；`-NoStart` 不会启动 LHM。
+- **如果 LHM 已经健康（`/data.json` 200）且计划任务存在，脚本会跳过 LHM 阶段，不会改写现有配置**（不改动你已有的设置）。
+  想套用本套托盘+自启设置：可先用管理员停掉 LHM 并 `Unregister-ScheduledTask -TaskName LibreHardwareMonitor`，再运行 `.\install.ps1 -SkipPlugin`；
+  或手动在 LHM 的 Options 里勾选 Start Minimized / Minimize To Tray / Minimize On Close，并按第 4.1 节建最高权限登录任务。
+- 不建议用 LHM 自带的 “Run On Windows Startup”：它开机时不提权，读不到传感器（温度/风扇缺失）。
+- LHM 必须以管理员（Highest）运行；否则部分传感器不会出现。
+
 ### 装完后
 
 - 如果左侧栏没有「系统监测」：**退出并重启 DSH NEXT 一次**。DSH NEXT 的 host `index.js` 在启动时加载（首次安装必定要重启一次）；

@@ -72,5 +72,7 @@ Host `readGpuAdapterMemory()` 用 `execFile(powershell.exe, ...)` 调用并取 `
 
 - 运行时零 npm 依赖；只用 Node 内置（`node:fs`, `node:path`, `node:os`, `node:child_process`）和原生 `fetch`。
 - 浏览器 API：CSS container queries、`color-mix`、`cqh` 单位、ResizeObserver（DSH NEXT 2.0.29 自带 Chromium 满足）。
-- 外部软件：LibreHardwareMonitor（Windows，需管理员读取传感器）；由 `install.ps1` 自动下载并配置 Web 服务。
+- 外部软件：LibreHardwareMonitor（Windows，需管理员读取传感器）；由 `install.ps1` 自动下载并配置 Web 服务
+  （`runWebServerMenuItem`/`listenerIp`/`listenerPort`）、托盘行为（`startMinMenuItem`/`minTrayMenuItem`/`minCloseMenuItem`）
+  和 AtLogOn + Highest 计划任务 `LibreHardwareMonitor`。
 - `DSH_SYSMON_LHM_URL`：自定义 LHM URL；`DSH_HOME`：会话数据目录（DSH 默认提供）。
