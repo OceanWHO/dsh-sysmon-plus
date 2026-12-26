@@ -1,0 +1,41 @@
+{
+  "name": "dsh-sysmon-plus",
+  "version": "1.2.0",
+  "private": true,
+  "description": "DSH 系统与项目监测：会话活动磁贴（排序/费用/呼吸灯/点击跳转）、按模型汇总（含 TPS）、LibreHardwareMonitor 系统资源 2×3 磁贴 + 网络状态，以及会话标题栏温度条（原 dsh-temp-monitor 已合并）。",
+  "license": "MIT",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": {
+      "default": "./client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "dsh.plugin.json",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "docs"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "monitoring",
+    "sessions",
+    "librehardwaremonitor"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+# dependencies / build outputs
+node_modules/
+dist/
+*.tgz
+
+# local artifacts / OS files
+.DS_Store
+Thumbs.db
+*.log
+
+# local / sensitive working notes (must never be published)
+HANDOFF.md
+!.gitignore
