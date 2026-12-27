@@ -1,7 +1,7 @@
 # 发布与上架（维护者）
 
 - 仓库：<https://github.com/OceanWHO/dsh-sysmon-plus>
-- 当前版本：**1.2.0**（2026-12-26）
+- 当前版本：**1.2.1**（2026-12-27）
 - 发布账号：`OceanWHO`（已在本机 `gh auth login`，active account）
 - 仓库为公开仓库，默认分支 `main`。
 
@@ -72,7 +72,7 @@ description:
 
 ```yaml
 icon: https://raw.githubusercontent.com/OceanWHO/dsh-sysmon-plus/main/docs/icon.png
-tarball: https://github.com/OceanWHO/dsh-sysmon-plus/releases/download/v1.2.0/dsh-sysmon-plus-1.2.0.tgz
+tarball: https://github.com/OceanWHO/dsh-sysmon-plus/releases/download/v1.2.1/dsh-sysmon-plus-1.2.1.tgz
 ```
 
 - `description.en` 必填：**单行、以句号结尾、写实**，英文里若含 `: ` 要整行加引号；

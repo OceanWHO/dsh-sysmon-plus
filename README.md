@@ -121,7 +121,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -LhmZip D:\Dow
 
 | 环境 | Profile | 状态 |
 |---|---|---|
-| DSH NEXT 2.0.29-next · kernel 0.3.0-rc.3 | `desktop` | **1.2.0 实机验证**（本文主要目标） |
+| DSH NEXT 2.0.29-next · kernel 0.3.0-rc.3 | `desktop` | **1.2.1 实机验证**（本文主要目标） |
 | DSH Desktop 2.0.18 · kernel 0.2.1-rc.2 | `web` | 1.0.3 时完整验证；1.1.x 沿用同一 slot API，未在旧版复测 |
 
 - 插件是 ESM（`"type":"module"`），无额外 npm 依赖；使用原生 `fetch`、`node:child_process`（仅 Windows 共享显存）。
@@ -144,7 +144,7 @@ dsh-sysmon-plus/
 ├─ package.json          npm 包描述（dsh.bundle / dsh.client）
 ├─ install.ps1           Windows 一键安装：LHM + 插件
 ├─ docs/                 安装 / 截图 / 发布说明
-├─ CHANGELOG.md          版本历史（当前 1.2.0）
+├─ CHANGELOG.md          版本历史（当前 1.2.1）
 └─ LICENSE               MIT（LHM 是独立的 MPL-2.0 项目，本仓库不打包 LHM 二进制）
 ```
 
@@ -192,8 +192,9 @@ Remove-Item "$env:LOCALAPPDATA\Programs\LibreHardwareMonitor" -Recurse -Force
 
 ## 更新日志
 
-见 [CHANGELOG.md](CHANGELOG.md)。当前 **1.2.0**（2026-12-26）：更名为 **dsh-sysmon-plus** 并发布到 GitHub；界面与功能同 1.1.4
-（行中心对齐硬盘进度条、CPU 风扇→GPU 风扇→系统风扇排序、风扇按高度限行防抖动、仪表统一琥珀色等）。
+见 [CHANGELOG.md](CHANGELOG.md)。当前 **1.2.1**（2026-12-27）：**修复长时间未打开后的加载空态**——首次加载显示「正在读取会话…」，不再把 `snap=null`
+当成“没有会话”；请求失败保留上次数据并自动重试、加 12s 超时、页面重新可见时立即刷新。界面与功能同 1.2.0
+（1.2.0：更名为 **dsh-sysmon-plus** 并发布到 GitHub；界面/功能同 1.1.4）。
 
 ## License
 

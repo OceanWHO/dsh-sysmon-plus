@@ -755,24 +755,50 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         let alive = true;
+        let inflight = null;
         function load() {
-          fetch(API, { cache: 'no-store' })
+          // DSH may keep/hide the panel; skip polling while the window is hidden.
+          if (document.visibilityState === 'hidden') return;
+          if (inflight) return; // no overlap: a slow request must not be aborted by the next tick
+          const ctrl = new AbortController();
+          inflight = ctrl;
+          let timer = setTimeout(() => { try { ctrl.abort(); } catch {} }, 12000);
+          fetch(API, { cache: 'no-store', signal: ctrl.signal })
             .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
             .then((j) => {
-              if (!alive) return;
+              if (!alive || inflight !== ctrl) return;
               setSnap(j);
               setErr(null);
               setUpdatedAt(Date.now());
             })
-            .catch((e) => { if (alive) setErr(String(e && e.message || e)); });
+            .catch((e) => {
+              if (!alive || inflight !== ctrl) return;
+              setErr(e && e.name === 'AbortError' ? '请求超时（12 秒），正在重试' : String(e && e.message || e));
+            })
+            .finally(() => {
+              clearTimeout(timer);
+              if (inflight === ctrl) inflight = null;
+            });
         }
+        function onVisible() { if (document.visibilityState === 'visible') load(); }
         load();
         const t = setInterval(load, intervalMs);
-        return () => { alive = false; clearInterval(t); };
+        document.addEventListener('visibilitychange', onVisible);
+        window.addEventListener('focus', onVisible);
+        return () => {
+          alive = false;
+          clearInterval(t);
+          document.removeEventListener('visibilitychange', onVisible);
+          window.removeEventListener('focus', onVisible);
+          try { if (inflight) inflight.abort(); } catch {}
+        };
       }, [intervalMs, reloadTick]);
 
       const sys = snap && snap.system ? snap.system : null;
       const sessions = snap && snap.sessions ? snap.sessions : null;
+      const loading = snap === null;
+      const sessionsLoading = !sessions;
+      const sessionFailed = !!(sessions && sessions.ok === false);
       const all = sessions && sessions.list ? sessions.list : [];
       const sorted = all.slice().sort((a, b) => sortValue(b, sortKey) - sortValue(a, sortKey));
       const tiles = sorted.slice(0, TILE_LIMIT);
@@ -796,10 +822,10 @@ window.__ModuleLoader__.load({
               title: '最低 1 秒',
             }, INTERVALS.map((ms) => h('option', { key: ms, value: ms }, (ms / 1000) + ' 秒'))),
             h('button', { className: 'sysmon-btn', onClick: () => setReloadTick((n) => n + 1) }, '立即刷新'),
-            h('span', { className: 'sysmon-muted' }, snap ? ('更新于 ' + new Date(updatedAt || snap.at || Date.now()).toLocaleTimeString('zh-CN', { hour12: false })) : '等待数据…')
+            h('span', { className: 'sysmon-muted' }, loading ? (err ? '加载失败，重试中…' : '正在读取…') : ('更新于 ' + new Date(updatedAt || snap.at || Date.now()).toLocaleTimeString('zh-CN', { hour12: false })))
           )
         ),
-        err ? h('div', { className: 'sysmon-notice' }, '请求失败：' + err) : null,
+        err ? h('div', { className: 'sysmon-notice' }, '请求失败：' + err + (snap ? '（显示的是上次数据，正在自动重试）' : '（正在自动重试…）')) : null,
 
         h('div', { className: 'sysmon-section sysmon-sessions-sec' },
           h('div', { className: 'sysmon-sec-head' },
@@ -826,16 +852,24 @@ window.__ModuleLoader__.load({
           sessions && sessions.notice ? h('div', { className: 'sysmon-notice' }, sessions.notice) : null,
           h('div', { className: 'sysmon-stiles-wrap' },
             view === 'models'
-              ? (modelGroups.length === 0
-                  ? h('div', { className: 'sysmon-empty' }, '暂无模型统计数据')
-                  : h('div', { className: 'sysmon-stiles' },
-                      modelGroups.slice(0, TILE_LIMIT).map((g) => h(ModelTile, { key: g.model, g: g, rate: costRate, symbol: costSymbol, totalCost: totalCost }))
-                    ))
-              : (all.length === 0
-                  ? h('div', { className: 'sysmon-empty' }, '没有会话')
-                  : h('div', { className: 'sysmon-stiles' },
-                      tiles.map((s) => h(SessionTile, { key: s.id, s: s, rate: costRate, symbol: costSymbol, onOpen: props.openSession }))
-                    ))
+              ? (sessionsLoading
+                  ? h('div', { className: 'sysmon-empty' }, '正在读取模型统计…')
+                  : sessionFailed && modelGroups.length === 0
+                    ? h('div', { className: 'sysmon-empty' }, '会话数据暂不可用')
+                    : modelGroups.length === 0
+                      ? h('div', { className: 'sysmon-empty' }, '暂无模型统计数据')
+                      : h('div', { className: 'sysmon-stiles' },
+                          modelGroups.slice(0, TILE_LIMIT).map((g) => h(ModelTile, { key: g.model, g: g, rate: costRate, symbol: costSymbol, totalCost: totalCost }))
+                        ))
+              : (sessionsLoading
+                  ? h('div', { className: 'sysmon-empty' }, '正在读取会话…')
+                  : sessionFailed && all.length === 0
+                    ? h('div', { className: 'sysmon-empty' }, '会话数据暂不可用，请查看上方提示')
+                    : all.length === 0
+                      ? h('div', { className: 'sysmon-empty' }, '没有会话')
+                      : h('div', { className: 'sysmon-stiles' },
+                          tiles.map((s) => h(SessionTile, { key: s.id, s: s, rate: costRate, symbol: costSymbol, onOpen: props.openSession }))
+                        ))
           )
         ),
 
@@ -851,7 +885,7 @@ window.__ModuleLoader__.load({
             h(FanTile, { fans: sys.fans, gpuFan: sys.gpu ? sys.gpu.fan : null }),
             h(DiskTile, { disks: sys.disks }),
             h(NetTile, { network: sys.network || null, nics: sys.nics })
-          ) : (sys ? null : h('div', { className: 'sysmon-empty' }, '正在读取…'))
+          ) : (sys ? null : h('div', { className: 'sysmon-empty' }, loading ? '正在读取…' : '系统数据暂不可用'))
         )
       );
     });
