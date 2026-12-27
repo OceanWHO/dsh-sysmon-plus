@@ -43,8 +43,8 @@ DSH NEXT 内置「插件市场」的数据来自 **<https://awesome-dsh-plugin.c
 **<https://github.com/awesome-dsh-plugin/awesome-dsh-plugin>**。市场本身不接投稿，**唯一入口**是：
 向该仓库提一个只新增 `data/plugins/OceanWHO__dsh-sysmon-plus.yml` 的 PR。
 
-> 状态（2026-12-26）：**尚未提交 PR**。规则要求 GitHub 仓库创建满 **1 天**（本仓库 2026-12-26 创建，最早 2026-12-27 再提）；
-> 还要给仓库加 `dsh-plugin` topic（`gh repo edit OceanWHO/dsh-sysmon-plus --add-topic dsh-plugin`）。
+> **状态（2026-12-27）：已提交 PR [#27094](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27094)** — CI check **SUCCESS**、mergeState **CLEAN**，等待维护者审核/合并。
+> 规则：GitHub 仓库创建满 **1 天**（本仓库 2026-12-26 创建），并有 `dsh-plugin` topic（已加）。
 
 ### 2.1 前置清单
 
@@ -52,28 +52,25 @@ DSH NEXT 内置「插件市场」的数据来自 **<https://awesome-dsh-plugin.c
 - [x] `package.json` 有 `dsh.bundle.patch`（`dsh.client.platform = web` 也在）；`cordis.patch.yml` 存在
 - [x] 真实可用的代码（不是占位仓库）
 - [x] 公开截图只用 `docs/demo-*.png`（虚构演示数据；不要放真实本机截图）
-- [ ] GitHub 仓库 `dsh-plugin` topic（发布时加）
-- [ ] 仓库创建满 1 天后再提 PR（最早 2026-12-27）
+- [x] GitHub 仓库 `dsh-plugin` topic（已加）
+- [x] 仓库创建满 1 天（2026-12-26 创建）
+- [x] PR [#27094](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27094) 已提交（2026-12-27；CI SUCCESS / CLEAN）
 
 ### 2.2 条目文件
 
-Fork + 新分支后，在 fork 的 `data/plugins/` 新增一个文件：`OceanWHO__dsh-sysmon-plus.yml`（不要手改两份 README）：
+Fork + 新分支后，在 fork 的 `data/plugins/` 新增一个文件：`OceanWHO__dsh-sysmon-plus.yml`（不要手改两份 README）。**本次实际提交的条目**：
 
 ```yaml
 url: https://github.com/OceanWHO/dsh-sysmon-plus
 name: OceanWHO/dsh-sysmon-plus
 category: ui
 description:
-  en: DSH system monitoring dashboard for session activity, model throughput (TPS), and LibreHardwareMonitor hardware sensors, with a session-header temperature chip.
-  zh: DSH 系统与项目监测页：会话活动、模型吞吐（TPS）和 LibreHardwareMonitor 硬件传感器磁贴，并在会话标题栏显示温度条。
-```
-
-可选字段（现在没有图标，先省略；若要加需要 GitHub 托管的 png/jpg/webp 直链）：
-
-```yaml
-icon: https://raw.githubusercontent.com/OceanWHO/dsh-sysmon-plus/main/docs/icon.png
+  en: DSH monitoring dashboard with session activity tiles, per-model throughput (TPS), LibreHardwareMonitor system sensors (CPU, GPU, memory, fans, disks, network), and a session-header temperature chip.
+  zh: DSH 系统与项目监测页：会话活动磁贴、按模型的吞吐（TPS）统计、LibreHardwareMonitor 系统传感器（CPU、GPU、内存、风扇、硬盘、网络）以及会话标题栏温度条。
 tarball: https://github.com/OceanWHO/dsh-sysmon-plus/releases/download/v1.3.0/dsh-sysmon-plus-1.3.0.tgz
 ```
+
+可选字段：本次用了 `tarball`（固定 tag v1.3.0，后续发版不会因文件名带版本而 404）；`icon` 未提供（市场回退作者头像）。以后若要加图标需要 GitHub 托管的 png/jpg/webp 直链。
 
 - `description.en` 必填：**单行、以句号结尾、写实**，英文里若含 `: ` 要整行加引号；
 - `category` 用官方目录里已有的 `ui`（最接近：界面/看板类；也可争论 `usage`，但 UI 是最直观的）；
@@ -95,6 +92,8 @@ gh pr create --repo awesome-dsh-plugin/awesome-dsh-plugin --title "Add OceanWHO/
 
 可直接用 `npm ci; node scripts/generate-readme.mjs` 在本机跑同一套条目校验（不需要提交生成的 README）。
 PR 合并后 awesome-dsh-plugin 网站会自动重建，内置插件市场的目录随之更新，**不需要再向 DSH 单独申请**。
+
+**本次提交记录（2026-12-27）**：fork `OceanWHO/awesome-dsh-plugin`，分支 `add-oceanwho-dsh-sysmon-plus`；该分支基于 upstream main `24352479c91a24c27148a5713b40849c96124604`，commit `68771790ea4ef9377636fea4343cb60b5911efed` 只新增 1 个文件；PR **#27094** <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27094>，`check` CI **SUCCESS**、mergeable MERGEABLE、mergeState CLEAN，尚无 label——等待维护者审核合并。
 
 ### 2.4 审核看点
 
