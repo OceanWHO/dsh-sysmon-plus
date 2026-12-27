@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.1 — 2026-12-27（切回系统监测秒开：上次快照缓存 + host stale-while-revalidate）
+
+- **现象**：长时间停留其他会话后再切回「系统监测」，每次 Panel 重挂载都从 `snap=null` 开始，要等 1s 左右才出数据。
+- **Client（panelCache）**：模块级保存最近一次成功 snapshot 与 updatedAt；`useState` 初值取自缓存 → 切回立刻显示上次数据并标“更新于旧时间”，
+  原 effect 仍立即 fetch 并更新缓存；首次打开仍显示「正在读取…」。模块在 Panel unmount 后仍存活，所以可跨切换保留。
+- **Host（SWR 缓存，不再阻塞 snapshot）**：
+  - `gpuMemMemo`（5s TTL）：`getGpuAdapterMemory()` 立即返回上次值，后台跑 PowerShell 刷新；首次无缓存返回 null（下次 poll 有值）。
+  - `winAuxMemo`（60s TTL）：`getWindowsAux()` 同样立即返回上次 Win32_Battery/虚拟内存结果并后台刷新；只有缺 LHM 数据时才查询。
+  - `sessionsMemo`：首次 await；之后 `readSessionsSWR(ctx)` 立刻返回上次结果，age≥500ms 时后台重新 `collectSessions`（慢文件系统扫描不再卡住请求）。
+  - 插件注册路由时预热 GPU/aux/session 缓存（不 await）。
+- **实测（修复前 → 修复后）**：首次 snapshot 612→27ms；5.5s GPU TTL 到期 266→49ms；61s aux TTL 到期 615→53ms。
+- **测试**：Client 缓存 Hook 测试 9 PASS（首次 loading→fetch→卸载重挂直接显示上次标题/不 loading）；之前的 26 项自适应渲染测试仍全 PASS。
+- PR #27094 的 tarball 已同步更新到 v1.3.1（fork 分支 push，CI 重跑）。
+
 ## 1.3.0 — 2026-12-27（跨硬件自适应：缺传感器时用同形替代内容，磁贴不再空白）
 
 - **GPU / Intel 集显**

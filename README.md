@@ -124,7 +124,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -LhmZip D:\Dow
 
 | 环境 | Profile | 状态 |
 |---|---|---|
-| DSH NEXT 2.0.29-next · kernel 0.3.0-rc.3 | `desktop` | **1.3.0 实机验证**（本文主要目标） |
+| DSH NEXT 2.0.29-next · kernel 0.3.0-rc.3 | `desktop` | **1.3.1 实机验证**（本文主要目标） |
 | DSH Desktop 2.0.18 · kernel 0.2.1-rc.2 | `web` | 1.0.3 时完整验证；1.1.x 沿用同一 slot API，未在旧版复测 |
 
 - 插件是 ESM（`"type":"module"`），无额外 npm 依赖；使用原生 `fetch`、`node:child_process`（仅 Windows 共享显存）。
@@ -147,7 +147,7 @@ dsh-sysmon-plus/
 ├─ package.json          npm 包描述（dsh.bundle / dsh.client）
 ├─ install.ps1           Windows 一键安装：LHM + 插件
 ├─ docs/                 安装 / 截图 / 发布说明
-├─ CHANGELOG.md          版本历史（当前 1.3.0）
+├─ CHANGELOG.md          版本历史（当前 1.3.1）
 └─ LICENSE               MIT（LHM 是独立的 MPL-2.0 项目，本仓库不打包 LHM 二进制）
 ```
 
@@ -195,7 +195,7 @@ Remove-Item "$env:LOCALAPPDATA\Programs\LibreHardwareMonitor" -Recurse -Force
 
 ## 更新日志
 
-见 [CHANGELOG.md](CHANGELOG.md)。当前 **1.3.0**（2026-12-27）：**跨硬件自适应**——无 DIMM 温度显示虚拟内存、无风扇显示电源/电池与 CPU/GPU 功耗、
+见 [CHANGELOG.md](CHANGELOG.md)。当前 **1.3.1**（2026-12-27）：**切回系统监测秒开**——Client 保留上次快照立即显示、Host 对 PowerShell 辅助数据与会话扫描做 stale-while-revalidate；加载态不再白等。此前 1.3.0：**跨硬件自适应**——无 DIMM 温度显示虚拟内存、无风扇显示电源/电池与 CPU/GPU 功耗、
 Intel 集显用频率/共享显存/系统内存补位（传感器不足时磁贴不再空白）。此前 1.2.1：修复长时间未打开后的加载空态；
 1.2.0：更名为 **dsh-sysmon-plus** 并发布到 GitHub。
 

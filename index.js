@@ -255,7 +255,7 @@ async function fetchSystem() {
 /* ------------------------------------------------------------------ */
 
 const WIN_PS = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-let gpuMemMemo = { at: 0, value: null };
+let gpuMemMemo = { at: 0, value: null, pending: false };
 
 function queryGpuAdapterMemory() {
   if (process.platform !== 'win32') return Promise.resolve(null);
@@ -273,13 +273,21 @@ function queryGpuAdapterMemory() {
   });
 }
 
-/** Cached async read (5s) so the 2s snapshot poll doesn't spawn PowerShell every time. */
-async function readGpuAdapterMemory() {
+function refreshGpuAdapterMemory() {
+  if (gpuMemMemo.pending) return;
+  gpuMemMemo.pending = true;
+  queryGpuAdapterMemory().then((value) => {
+    if (value) gpuMemMemo.value = value;
+    gpuMemMemo.at = Date.now();
+  }).catch(() => {}).finally(() => { gpuMemMemo.pending = false; });
+}
+
+/** Stale-while-revalidate: never block a snapshot on PowerShell startup (~0.3-0.6s).
+ *  Returns the last value immediately and refreshes it in the background when stale (5s). */
+function getGpuAdapterMemory() {
   const now = Date.now();
-  if (gpuMemMemo.at && now - gpuMemMemo.at < 5000) return gpuMemMemo.value;
-  const value = await queryGpuAdapterMemory();
-  gpuMemMemo = { at: Date.now(), value };
-  return value;
+  if (!gpuMemMemo.at || now - gpuMemMemo.at >= 5000) refreshGpuAdapterMemory();
+  return gpuMemMemo.value;
 }
 
 
@@ -289,7 +297,7 @@ async function readGpuAdapterMemory() {
 /*    Win32_OperatingSystem virtual memory only when LHM has no /vram. */
 /* ------------------------------------------------------------------ */
 
-let winAuxMemo = { at: 0, value: null };
+let winAuxMemo = { at: 0, value: null, pending: false };
 
 function queryWindowsAux() {
   if (process.platform !== 'win32') return Promise.resolve(null);
@@ -304,12 +312,20 @@ function queryWindowsAux() {
   });
 }
 
-async function readWindowsAux() {
+function refreshWindowsAux() {
+  if (winAuxMemo.pending) return;
+  winAuxMemo.pending = true;
+  queryWindowsAux().then((value) => {
+    if (value) winAuxMemo.value = value;
+    winAuxMemo.at = Date.now();
+  }).catch(() => {}).finally(() => { winAuxMemo.pending = false; });
+}
+
+/** Last known battery/virtual-memory values; refresh runs in the background (60s). */
+function getWindowsAux() {
   const now = Date.now();
-  if (winAuxMemo.at && now - winAuxMemo.at < 60000) return winAuxMemo.value;
-  const value = await queryWindowsAux();
-  winAuxMemo = { at: Date.now(), value };
-  return value;
+  if (!winAuxMemo.at || now - winAuxMemo.at >= 60000) refreshWindowsAux();
+  return winAuxMemo.value;
 }
 
 function batteryFromWinAux(aux) {
@@ -626,6 +642,31 @@ async function collectSessions(ctx) {
   return base;
 }
 
+/* Stale-while-revalidate session cache: a slow filesystem scan must not block the snapshot.
+   Every request gets the last completed result immediately; a rebuild runs in the background. */
+let sessionsMemo = { at: 0, value: null, pending: false };
+
+function refreshSessions(ctx) {
+  if (sessionsMemo.pending) return;
+  sessionsMemo.pending = true;
+  collectSessions(ctx).then((value) => {
+    if (value) sessionsMemo.value = value;
+    sessionsMemo.at = Date.now();
+  }).catch(() => {}).finally(() => { sessionsMemo.pending = false; });
+}
+
+async function readSessionsSWR(ctx) {
+  const now = Date.now();
+  if (!sessionsMemo.value) {
+    const value = await collectSessions(ctx);
+    sessionsMemo.value = value;
+    sessionsMemo.at = Date.now();
+    return value;
+  }
+  if (now - sessionsMemo.at >= 500) refreshSessions(ctx);
+  return sessionsMemo.value;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Drives (fs.statfsSync, Node >= 18.15)                              */
 /* ------------------------------------------------------------------ */
@@ -672,7 +713,7 @@ export function apply(ctx) {
           const system = await fetchSystem();
           if (system && system.ok) {
             try {
-              const gm = await readGpuAdapterMemory();
+              const gm = getGpuAdapterMemory();
               if (gm) {
                 const MB = 1024 * 1024;
                 system.gpu.sharedUsedMB = Math.round(gm.sharedBytes / MB * 10) / 10;
@@ -688,7 +729,7 @@ export function apply(ctx) {
               const needBatt = !system.battery;
               const needVm = !system.vmem || system.vmem.percent === null;
               if (needBatt || needVm) {
-                const aux = await readWindowsAux();
+                const aux = getWindowsAux();
                 if (aux) {
                   if (needBatt) { const b = batteryFromWinAux(aux); if (b) system.battery = b; }
                   if (needVm) { const vm = vmemFromWinAux(aux); if (vm) system.vmem = vm; }
@@ -700,7 +741,7 @@ export function apply(ctx) {
           // Sessions part.
           let sessions;
           try {
-            sessions = await collectSessions(ctx);
+            sessions = await readSessionsSWR(ctx);
           } catch (error) {
             sessions = { ok: false, windowMinutes: 60, listed: 0, total: 0, live: 0, list: [], notice: String(error && error.message || error) };
           }
@@ -716,6 +757,12 @@ export function apply(ctx) {
     } catch (error) {
       ctx.logger?.warn?.('dsh-sysmon-plus: route registration failed: ' + (error && error.message ? error.message : String(error)));
     }
+    try {
+      // Warm the PowerShell + session caches so the first snapshot is fast.
+      refreshGpuAdapterMemory();
+      refreshWindowsAux();
+      readSessionsSWR(ctx).catch(() => {});
+    } catch {}
     return () => {
       try { if (typeof dispose === 'function') dispose(); } catch {}
       try { if (typeof disposeTemps === 'function') disposeTemps(); } catch {}

@@ -28,6 +28,10 @@ window.__ModuleLoader__.load({
     const DEFAULT_INTERVAL = 2000;
     const TILE_LIMIT = 6;
 
+    // Last successful snapshot survives Panel unmount (switching to a conversation and back).
+    // It lets the panel paint immediately on return; the effect below refreshes it in the background.
+    let panelCache = null;
+
     const SORT_OPTIONS = [
       { key: 'activity', label: '活跃时间' },
       { key: 'context', label: '上下文长度' },
@@ -846,9 +850,9 @@ window.__ModuleLoader__.load({
       const [intervalMs, setIntervalMs] = React.useState(DEFAULT_INTERVAL);
       const [sortKey, setSortKey] = React.useState('activity');
       const [view, setView] = React.useState('sessions');
-      const [snap, setSnap] = React.useState(null);
+      const [snap, setSnap] = React.useState(() => (panelCache ? panelCache.snap : null));
       const [err, setErr] = React.useState(null);
-      const [updatedAt, setUpdatedAt] = React.useState(0);
+      const [updatedAt, setUpdatedAt] = React.useState(() => (panelCache ? panelCache.updatedAt : 0));
       const [reloadTick, setReloadTick] = React.useState(0);
 
       React.useEffect(() => {
@@ -865,9 +869,11 @@ window.__ModuleLoader__.load({
             .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
             .then((j) => {
               if (!alive || inflight !== ctrl) return;
+              const now = Date.now();
+              panelCache = { snap: j, updatedAt: now };
               setSnap(j);
               setErr(null);
-              setUpdatedAt(Date.now());
+              setUpdatedAt(now);
             })
             .catch((e) => {
               if (!alive || inflight !== ctrl) return;
