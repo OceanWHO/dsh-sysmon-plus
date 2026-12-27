@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0 — 2026-12-27（跨硬件自适应：缺传感器时用同形替代内容，磁贴不再空白）
+
+- **GPU / Intel 集显**
+  - `GPU Core` 负载缺失时依次回退 `GPU Render/Compute` → `D3D 3D` → 其它 Load（排除 GPU Memory）；Intel 集显的 D3D 3D 可驱动圆环。
+  - 功耗兼容 `GPU Power`（Intel）/ `GPU Package` / `GPU SoC`；温度缺失时同一 stat 列改显示「频率」（`Clocks/GPU Core`），第二行仍显示功耗。
+  - 专用显存缺失（共享显存可用）时，两条 bar 改为「共享显存」+「系统内存」；正常独显仍为「专用显存」+「共享显存」。
+- **内存**：无 DIMM 温度时底部改为「虚拟内存」用量（单进度条 + `已用 / 总量 GB`）；host 解析 LHM `/vram` 的 percent/usedGiB/availGiB，
+  缺失时回退 Windows `Win32_OperatingSystem` 的虚拟内存。没有虚拟内存数据则回退「内存占用」（已用/总量）。
+- **风扇 → 电源/电池/用电**：无风扇转速时沿用同一 2 列限高行布局显示电池与功耗：电池电量、充电/放电功率、电池电压/温度、预计续航，
+  以及 CPU 功耗、GPU 功耗、合计功耗（`CPU+GPU`，非整机功耗）。host 新增 LHM `/battery` 解析（Charge Level / Charge Rate / Discharge Rate / Voltage / Temperature / 容量）
+  与 Windows `Win32_Battery` 回退（电量/状态/剩余时间/设计电压）。
+- 正常有风扇/DIMM 温度/专用显存的机器优先显示原内容，布局和其它磁贴不变。
+
 ## 1.2.1 — 2026-12-27（修复长时间未打开后的加载空态闪“没有会话”）
 
 - **加载空态修复**：`Panel` 初次挂载时 `snap === null`，以前 `sessions.list` 被当成真实空列表，直接显示「没有会话」/「暂无模型统计数据」；

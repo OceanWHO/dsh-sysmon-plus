@@ -45,6 +45,8 @@ function collectSystem(root) {
     cpu: { package: null, max: null, avg: null, load: null, power: null, cores: [] },
     gpu: { name: null, core: null, load: null, memLoad: null, memUsedMB: null, memTotalMB: null, memFreeMB: null, power: null, clock: null, fan: null, sharedUsedMB: null, sharedTotalMB: null },
     ram: { max: null, dimms: [], percent: null, usedGiB: null, availGiB: null },
+    vmem: { percent: null, usedGiB: null, availGiB: null },
+    battery: null,
     disks: [],
     fans: [],
     nics: [],
@@ -96,10 +98,18 @@ function collectSystem(root) {
       out.cpu.cores = cores;
     } else if (hwId.startsWith('/gpu')) {
       out.gpu.name = hwText;
-      out.gpu.core = pick('Temperature', 'GPU Core');
-      out.gpu.load = pick('Load', 'GPU Core');
+      out.gpu.core = pick('Temperature', 'GPU Core') ?? pick('Temperature', 'GPU Hot Spot');
+      // Intel iGPUs may have no "GPU Core" load (but D3D 3D / GPU Render/Compute) and no "GPU Package" power (but "GPU Power").
+      let gload = pick('Load', 'GPU Core');
+      if (gload === null) gload = pick('Load', 'GPU Render/Compute');
+      if (gload === null) gload = pick('Load', 'D3D 3D');
+      if (gload === null) {
+        const cand = all.filter((s) => s.type === 'Load' && s.value !== null && !/memory/i.test(s.text));
+        if (cand.length) gload = Math.max(...cand.map((s) => s.value));
+      }
+      out.gpu.load = gload;
       out.gpu.memLoad = pick('Load', 'GPU Memory');
-      out.gpu.power = pick('Power', 'GPU Package');
+      out.gpu.power = pick('Power', 'GPU Package') ?? pick('Power', 'GPU Power') ?? pick('Power', 'GPU SoC');
       out.gpu.clock = pick('Clock', 'GPU Core');
       out.gpu.fan = pick('Fan', 'GPU Fan');
       out.gpu.memUsedMB = pick('SmallData', 'GPU Memory Used');
@@ -109,6 +119,34 @@ function collectSystem(root) {
       out.ram.percent = pick('Load', 'Memory');
       out.ram.usedGiB = pick('Data', 'Memory Used');
       out.ram.availGiB = pick('Data', 'Memory Available');
+    } else if (hwId === '/vram') {
+      // LHM's "Virtual Memory": commit charge (used + available = total).
+      out.vmem.percent = pick('Load', 'Memory');
+      out.vmem.usedGiB = pick('Data', 'Memory Used');
+      out.vmem.availGiB = pick('Data', 'Memory Available');
+    } else if (hwId.startsWith('/battery')) {
+      // LHM 0.9.6+ Battery hardware; sensor names are renamed to Charge Rate / Discharge Rate while active.
+      if (!out.battery) {
+        const chargeRate = pick('Power', 'Charge Rate');
+        const dischargeRate = pick('Power', 'Discharge Rate');
+        const rawRate = chargeRate !== null ? chargeRate : (dischargeRate !== null ? dischargeRate : pick('Power', 'Charge/Discharge Rate'));
+        const cur = pick('Current', 'Charge Current') ?? pick('Current', 'Discharge Current') ?? pick('Current', 'Charge/Discharge Current');
+        const state = chargeRate !== null ? 'charging' : (dischargeRate !== null ? 'discharging' : null);
+        const remTime = pick('TimeSpan', 'Remaining Time (Estimated)');
+        out.battery = {
+          name: hwText || 'Battery',
+          level: pick('Level', 'Charge Level'),
+          state,
+          powerW: rawRate !== null ? Math.abs(rawRate) : null,
+          currentA: cur !== null ? Math.abs(cur) : null,
+          voltage: pick('Voltage', 'Voltage'),
+          temp: pick('Temperature', 'Battery Temperature'),
+          remainingMWh: pick('Energy', 'Remaining Capacity'),
+          fullMWh: pick('Energy', 'Fully-Charged Capacity'),
+          designedMWh: pick('Energy', 'Designed Capacity'),
+          remainingSec: remTime !== null ? Math.round(remTime) : null,
+        };
+      }
     } else if (hwId.startsWith('/memory/dimm')) {
       for (const s of all) {
         if (s.type === 'Temperature' && s.text.startsWith('DIMM #') && s.value !== null) {
@@ -166,6 +204,10 @@ function collectSystem(root) {
     return m;
   };
   out.ram.max = maxOf(out.ram.dimms.map((d) => d.value));
+  if (out.vmem.percent === null && out.vmem.usedGiB !== null && out.vmem.availGiB !== null) {
+    const totalVm = out.vmem.usedGiB + out.vmem.availGiB;
+    if (totalVm > 0) out.vmem.percent = Math.round(out.vmem.usedGiB / totalVm * 1000) / 10;
+  }
 
   // Pick the "active" adapter: most traffic right now, else highest utilization,
   // else the first with any counter at all.
@@ -238,6 +280,64 @@ async function readGpuAdapterMemory() {
   const value = await queryGpuAdapterMemory();
   gpuMemMemo = { at: Date.now(), value };
   return value;
+}
+
+
+/* ------------------------------------------------------------------ */
+/*  Windows fallbacks: battery + virtual memory (LHM may omit them)     */
+/*    Win32_Battery is used only when LHM has no /battery hardware;     */
+/*    Win32_OperatingSystem virtual memory only when LHM has no /vram. */
+/* ------------------------------------------------------------------ */
+
+let winAuxMemo = { at: 0, value: null };
+
+function queryWindowsAux() {
+  if (process.platform !== 'win32') return Promise.resolve(null);
+  const script = "$ErrorActionPreference='SilentlyContinue'; $o=@{}; $b=Get-CimInstance Win32_Battery | Select-Object -First 1; if($b){ $bobj=@{ name=[string]$b.Name; status=[int]$b.BatteryStatus }; if($null -ne $b.EstimatedChargeRemaining){ $bobj['level']=[double]$b.EstimatedChargeRemaining }; if($null -ne $b.EstimatedRunTime){ $bobj['runTimeMin']=[double]$b.EstimatedRunTime }; if($null -ne $b.DesignVoltage){ $bobj['designVoltageMv']=[double]$b.DesignVoltage }; $o['battery']=$bobj }; $os=Get-CimInstance Win32_OperatingSystem; if($os){ $o['totalVirtualKB']=[double]$os.TotalVirtualMemorySize; $o['freeVirtualKB']=[double]$os.FreeVirtualMemory }; $o | ConvertTo-Json -Compress";
+  return new Promise((resolve) => {
+    try {
+      execFile(WIN_PS, ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 5000, windowsHide: true }, (error, stdout) => {
+        if (error) { resolve(null); return; }
+        try { const text = String(stdout || '').trim(); resolve(text ? JSON.parse(text) : null); } catch { resolve(null); }
+      });
+    } catch { resolve(null); }
+  });
+}
+
+async function readWindowsAux() {
+  const now = Date.now();
+  if (winAuxMemo.at && now - winAuxMemo.at < 60000) return winAuxMemo.value;
+  const value = await queryWindowsAux();
+  winAuxMemo = { at: Date.now(), value };
+  return value;
+}
+
+function batteryFromWinAux(aux) {
+  const b = aux && aux.battery;
+  if (!b) return null;
+  const status = Number(b.status) || 0;
+  let state = null;
+  if (status >= 6 && status <= 9) state = 'charging';
+  else if (status === 3) state = 'full';
+  const rt = Number(b.runTimeMin);
+  const dv = Number(b.designVoltageMv);
+  return {
+    name: b.name ? String(b.name) : 'Battery',
+    level: typeof b.level === 'number' && Number.isFinite(b.level) ? b.level : null,
+    state, powerW: null, currentA: null,
+    voltage: Number.isFinite(dv) && dv > 0 ? dv / 1000 : null,
+    temp: null, remainingMWh: null, fullMWh: null, designedMWh: null,
+    remainingSec: Number.isFinite(rt) && rt > 0 && rt < 100000 ? Math.round(rt * 60) : null,
+    source: 'windows',
+  };
+}
+
+function vmemFromWinAux(aux) {
+  const total = Number(aux && aux.totalVirtualKB);
+  const free = Number(aux && aux.freeVirtualKB);
+  if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(free)) return null;
+  const used = total - free;
+  return { percent: Math.round(used / total * 1000) / 10, usedGiB: Math.round(used / 1048576 * 10) / 10, availGiB: Math.round(free / 1048576 * 10) / 10 };
 }
 
 /** Compact temperature sample for the session-header chip (was /api/dsh-temp/sample). */
@@ -580,6 +680,21 @@ export function apply(ctx) {
                 if (totalGiB > 0) system.gpu.sharedTotalMB = Math.round(totalGiB * 1024 / 2); // Windows: shared GPU limit = half of RAM
               }
             } catch { /* shared memory is best-effort; leave fields null */ }
+          }
+
+          // Battery / virtual-memory fallbacks: only if LHM did not provide them.
+          if (system && system.ok) {
+            try {
+              const needBatt = !system.battery;
+              const needVm = !system.vmem || system.vmem.percent === null;
+              if (needBatt || needVm) {
+                const aux = await readWindowsAux();
+                if (aux) {
+                  if (needBatt) { const b = batteryFromWinAux(aux); if (b) system.battery = b; }
+                  if (needVm) { const vm = vmemFromWinAux(aux); if (vm) system.vmem = vm; }
+                }
+              }
+            } catch {}
           }
 
           // Sessions part.

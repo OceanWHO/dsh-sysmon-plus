@@ -175,6 +175,8 @@ window.__ModuleLoader__.load({
     function fmtTemp(v) { return v === null || v === undefined || Number.isNaN(v) ? '—' : round1(v) + '°C'; }
     function fmtPct(v) { return v === null || v === undefined || Number.isNaN(v) ? '—' : round1(v) + '%'; }
     function fmtW(v) { return v === null || v === undefined || Number.isNaN(v) ? '—' : round1(v) + 'W'; }
+    function fmtVolt(v) { return v === null || v === undefined || Number.isNaN(v) ? '—' : round1(v) + ' V'; }
+    function fmtMHz(v) { return v === null || v === undefined || Number.isNaN(v) ? '—' : Math.round(v) + ' MHz'; }
     function fmtGB(v) { return v === null || v === undefined || Number.isNaN(v) ? '—' : round1(v) + ' GB'; }
     function fmtMB(v) { return v === null || v === undefined || Number.isNaN(v) ? '—' : round1(v / 1024) + ' GB'; }
     function fmtKBps(v) {
@@ -436,8 +438,29 @@ window.__ModuleLoader__.load({
 
     const MemTile = React.memo(function MemTile(props) {
       const ram = props.ram || {};
+      const vmem = props.vmem || null;
       const dimms = ram.dimms || [];
       const total = (ram.usedGiB !== null && ram.usedGiB !== undefined && ram.availGiB !== null && ram.availGiB !== undefined) ? round1(ram.usedGiB + ram.availGiB) : null;
+      // Bottom strip fallback chain: DIMM temperatures -> virtual memory -> physical usage.
+      const vmUsed = vmem && vmem.usedGiB !== null && vmem.usedGiB !== undefined ? vmem.usedGiB : null;
+      const vmAvail = vmem && vmem.availGiB !== null && vmem.availGiB !== undefined ? vmem.availGiB : null;
+      const vmTotal = vmUsed !== null && vmAvail !== null ? round1(vmUsed + vmAvail) : null;
+      const vmPct = vmem && vmem.percent !== null && vmem.percent !== undefined ? vmem.percent : (vmTotal !== null && vmTotal > 0 ? round1(vmUsed / vmTotal * 100) : null);
+      const ramPct = ram.percent !== null && ram.percent !== undefined ? ram.percent : (total !== null && total > 0 ? round1(ram.usedGiB / total * 100) : null);
+      const useDimms = dimms.length > 0;
+      const useVmem = !useDimms && vmTotal !== null;
+      const bottomLabel = useDimms ? '内存条温度' : (useVmem ? '虚拟内存' : '内存占用');
+      const bottomValue = useDimms
+        ? dimms.map((d) => fmtTemp(d.value)).join(' · ')
+        : useVmem
+          ? (fmtGB(vmUsed) + ' / ' + fmtGB(vmTotal))
+          : (total !== null ? (fmtGB(ram.usedGiB) + ' / ' + fmtGB(total)) : '—');
+      const bottomPct = useDimms ? null : (useVmem ? vmPct : ramPct);
+      const bottomTitle = useDimms
+        ? dimms.map((d) => d.name + ' · ' + fmtTemp(d.value)).join('  |  ')
+        : useVmem
+          ? ('虚拟内存用量 ' + fmtPct(vmPct) + ' · ' + fmtGB(vmUsed) + ' / ' + fmtGB(vmTotal) + '（LHM Virtual Memory；无内存条温度时的替代显示）')
+          : ('物理内存占用 ' + fmtPct(ramPct) + ' · ' + fmtGB(ram.usedGiB) + ' / ' + fmtGB(total));
       return h('div', { className: 'sysmon-tile' },
         h('div', { className: 'sysmon-tile-head' },
           h('span', { className: 'sysmon-tile-title' }, '内存'),
@@ -450,24 +473,27 @@ window.__ModuleLoader__.load({
             h(Stat, { k: '空闲', v: fmtGB(ram.availGiB) })
           )
         ),
-        // Bottom section, same height as GPU's bar: one thin temperature bar per DIMM.
+        // Same bottom section/height as before: one thin bar per DIMM, or one fallback bar (virtual memory/physical usage).
         h('div', { className: 'sysmon-bar-row' },
           h('div', { className: 'sysmon-bar-top' },
-            h('span', { className: 'sysmon-stat-k' }, '内存条温度'),
+            h('span', { className: 'sysmon-stat-k' }, bottomLabel),
             h('span', {
               className: 'sysmon-stat-v',
               style: { overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 },
-              title: dimms.map((d) => d.name + ' · ' + fmtTemp(d.value)).join('  |  '),
-            }, dimms.length ? dimms.map((d) => fmtTemp(d.value)).join(' · ') : '—')
+              title: bottomTitle,
+            }, bottomValue)
           ),
           h('div', { className: 'sysmon-dimmbar' },
-            dimms.length
+            useDimms
               ? dimms.map((d, i) => h('div', {
                   key: i,
                   className: 'sysmon-dimm-track',
                   title: d.name + ' · ' + fmtTemp(d.value),
                 }, h('div', { className: 'sysmon-dimm-fill', style: { width: clampPct(d.value) + '%', background: METER_COLOR } })))
-              : h('div', { className: 'sysmon-dimm-track' })
+              : h('div', { className: 'sysmon-dimm-track', title: bottomTitle },
+                  bottomPct !== null && bottomPct !== undefined
+                    ? h('div', { className: 'sysmon-dimm-fill', style: { width: clampPct(bottomPct) + '%', background: METER_COLOR } })
+                    : null)
           )
         )
       );
@@ -475,13 +501,38 @@ window.__ModuleLoader__.load({
 
     const GpuTile = React.memo(function GpuTile(props) {
       const gpu = props.gpu || {};
+      const ram = props.ram || {};
       const used = gpu.memUsedMB, total = gpu.memTotalMB;
-      const memPct = (used !== null && used !== undefined && total !== null && total !== undefined && total > 0) ? round1(used / total * 100) : gpu.memLoad;
-      // 1.1.2: second bar = shared GPU memory (Windows GPU Adapter Memory perf counter, attached by the host).
+      const dedOk = used !== null && used !== undefined && total !== null && total !== undefined && total > 0;
       const sharedUsed = gpu.sharedUsedMB, sharedTotal = gpu.sharedTotalMB;
-      const sharedPct = (sharedUsed !== null && sharedUsed !== undefined && sharedTotal !== null && sharedTotal !== undefined && sharedTotal > 0) ? round1(sharedUsed / sharedTotal * 100) : null;
+      const sharedOk = sharedUsed !== null && sharedUsed !== undefined && sharedTotal !== null && sharedTotal !== undefined && sharedTotal > 0;
+      const memPct = dedOk ? round1(used / total * 100) : null;
+      const sharedPct = sharedOk ? round1(sharedUsed / sharedTotal * 100) : null;
       const gb = (mb) => (mb === null || mb === undefined || Number.isNaN(mb)) ? '—' : String(round1(mb / 1024));
       const pair = (u, t) => (u === null || u === undefined || t === null || t === undefined || Number.isNaN(u) || Number.isNaN(t)) ? '—' : gb(u) + '/' + gb(t) + ' GB';
+
+      // Keep two bar slots. Normal dGPU: dedicated + shared. Intel/AMD iGPU (no dedicated VRAM):
+      // the free slot becomes system-RAM usage, because shared GPU memory is taken from system RAM.
+      const bars = [];
+      if (dedOk) bars.push({ key: 'ded', label: '专用显存', value: pair(used, total), pct: memPct, title: '专用显存用量 ' + fmtPct(memPct) + ' · ' + fmtMB(used) + ' / ' + fmtMB(total) });
+      if (sharedOk) bars.push({ key: 'shared', label: '共享显存', value: pair(sharedUsed, sharedTotal), pct: sharedPct, title: '共享显存用量 ' + fmtPct(sharedPct) + ' · ' + fmtMB(sharedUsed) + ' / ' + fmtMB(sharedTotal) + '（上限为系统内存的一半）' });
+      const ramUsed = ram.usedGiB, ramAvail = ram.availGiB;
+      const ramOk = ramUsed !== null && ramUsed !== undefined && ramAvail !== null && ramAvail !== undefined;
+      const ramTotal = ramOk ? round1(ramUsed + ramAvail) : null;
+      const ramPct = ramOk ? (ram.percent !== null && ram.percent !== undefined ? ram.percent : round1(ramUsed / (ramUsed + ramAvail) * 100)) : null;
+      if (bars.length < 2 && ramOk) bars.push({ key: 'ram', label: '系统内存', value: String(round1(ramUsed)) + '/' + String(ramTotal) + ' GB', pct: ramPct, title: '系统内存用量 ' + fmtPct(ramPct) + ' · ' + fmtGB(ramUsed) + ' / ' + fmtGB(ramTotal) });
+
+      // Top-right stats: temperature/power when available; otherwise fill the same two rows with
+      // clock / memory-load / load. Intel iGPUs often have no GPU temperature, but do have clocks.
+      const stats = [];
+      if (gpu.core !== null && gpu.core !== undefined) stats.push(h(Stat, { key: 'temp', k: '温度', v: fmtTemp(gpu.core), color: gpu.core >= 80 ? heatColor(gpu.core) : undefined }));
+      if (gpu.power !== null && gpu.power !== undefined) stats.push(h(Stat, { key: 'power', k: '功耗', v: fmtW(gpu.power) }));
+      if (stats.length < 2 && gpu.clock !== null && gpu.clock !== undefined) stats.push(h(Stat, { key: 'clock', k: '频率', v: fmtMHz(gpu.clock) }));
+      if (stats.length < 2 && gpu.memLoad !== null && gpu.memLoad !== undefined) stats.push(h(Stat, { key: 'memload', k: '显存负载', v: fmtPct(gpu.memLoad) }));
+      if (stats.length < 2 && gpu.load !== null && gpu.load !== undefined) stats.push(h(Stat, { key: 'load', k: 'GPU 负载', v: fmtPct(gpu.load) }));
+      if (stats.length === 0) stats.push(h(Stat, { key: 'na', k: '状态', v: '无传感器数据' }));
+      const shownStats = stats.slice(0, 2);
+
       return h('div', { className: 'sysmon-tile' },
         h('div', { className: 'sysmon-tile-head' },
           h('span', { className: 'sysmon-tile-title' }, 'GPU'),
@@ -489,27 +540,19 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'sysmon-tile-body' },
           h(Ring, { pct: gpu.load, size: 62, stroke: 7, fluid: true }),
-          h('div', { className: 'sysmon-stat-col' },
-            h(Stat, { k: '温度', v: fmtTemp(gpu.core), color: gpu.core >= 80 ? heatColor(gpu.core) : undefined }),
-            h(Stat, { k: '功耗', v: fmtW(gpu.power) })
-          )
+          h('div', { className: 'sysmon-stat-col' }, shownStats)
         ),
-        h('div', { className: 'sysmon-gpu-bars' },
-          h('div', { className: 'sysmon-gpubar', title: '专用显存用量 ' + fmtPct(memPct) + ' · ' + fmtMB(used) + ' / ' + fmtMB(total) },
-            h('div', { className: 'sysmon-bar-top' },
-              h('span', { className: 'sysmon-stat-k' }, '专用显存'),
-              h('span', { className: 'sysmon-stat-v' }, pair(used, total))
-            ),
-            h(Bar, { pct: memPct })
-          ),
-          h('div', { className: 'sysmon-gpubar', title: '共享显存用量 ' + (sharedPct === null ? '—' : fmtPct(sharedPct)) + ' · ' + fmtMB(sharedUsed) + ' / ' + fmtMB(sharedTotal) + '（上限为系统内存的一半）' },
-            h('div', { className: 'sysmon-bar-top' },
-              h('span', { className: 'sysmon-stat-k' }, '共享显存'),
-              h('span', { className: 'sysmon-stat-v' }, pair(sharedUsed, sharedTotal))
-            ),
-            h(Bar, { pct: sharedPct === null ? 0 : sharedPct })
-          )
-        )
+        bars.length
+          ? h('div', { className: 'sysmon-gpu-bars' },
+              bars.map((b) => h('div', { key: b.key, className: 'sysmon-gpubar', title: b.title },
+                h('div', { className: 'sysmon-bar-top' },
+                  h('span', { className: 'sysmon-stat-k' }, b.label),
+                  h('span', { className: 'sysmon-stat-v' }, b.value)
+                ),
+                h(Bar, { pct: b.pct })
+              ))
+            )
+          : h('div', { className: 'sysmon-muted' }, '未检测到显存数据')
       );
     });
 
@@ -537,11 +580,59 @@ window.__ModuleLoader__.load({
       return out;
     }
 
+    function batteryStateText(s) {
+      if (s === 'charging') return '充电中';
+      if (s === 'discharging') return '放电中';
+      if (s === 'full') return '已充满';
+      return '';
+    }
+
+    /** When no fan sensor exists, reuse the fan rows for battery and CPU/GPU power information. */
+    function buildPowerRows(cpu, gpu, battery) {
+      const rows = [];
+      const add = (k, v, title) => {
+        if (v === null || v === undefined || v === '—') return;
+        rows.push({ key: k, k: k, v: v, title: title });
+      };
+      const b = battery || {};
+      const bState = batteryStateText(b.state);
+      if (b.level !== null && b.level !== undefined) add('电池电量', fmtPct(b.level), b.name ? ('电池：' + b.name) : undefined);
+      if (b.powerW !== null && b.powerW !== undefined) {
+        const k = b.state === 'charging' ? '充电功率' : b.state === 'discharging' ? '放电功率' : '电池功率';
+        add(k, fmtW(b.powerW));
+      } else if (bState) {
+        add('电池状态', bState);
+      }
+      const cpuW = cpu && typeof cpu.power === 'number' && Number.isFinite(cpu.power) ? cpu.power : null;
+      const gpuW = gpu && typeof gpu.power === 'number' && Number.isFinite(gpu.power) ? gpu.power : null;
+      add('CPU 功耗', fmtW(cpuW));
+      add('GPU 功耗', fmtW(gpuW));
+      if (cpuW !== null || gpuW !== null) add('合计功耗', fmtW((cpuW || 0) + (gpuW || 0)), 'CPU 功耗 + GPU 功耗（仅供参考，并非整机功耗）');
+      if (b.voltage !== null && b.voltage !== undefined) add('电池电压', fmtVolt(b.voltage));
+      if (b.temp !== null && b.temp !== undefined) add('电池温度', fmtTemp(b.temp));
+      if (b.remainingSec !== null && b.remainingSec !== undefined) add('预计续航', fmtDuration(b.remainingSec * 1000));
+      if (cpu && cpu.package !== null && cpu.package !== undefined) add('CPU 温度', fmtTemp(cpu.package));
+      if (gpu && gpu.core !== null && gpu.core !== undefined) add('GPU 温度', fmtTemp(gpu.core));
+      if (!rows.length) {
+        add('CPU 负载', fmtPct(cpu && cpu.load));
+        add('GPU 负载', fmtPct(gpu && gpu.load));
+      }
+      return rows;
+    }
+
     const FanTile = React.memo(function FanTile(props) {
       const ordered = orderFans(props.fans || [], props.gpuFan);
+      const hasFans = ordered.length > 0;
+      const fanRows = ordered.map((f, i) => ({
+        key: 'fan-' + f.kind + '-' + (f.name || i),
+        k: f.kind === 'cpu' ? 'CPU 风扇' : f.name,
+        v: Math.round(f.rpm) + ' rpm',
+        kTitle: f.kind === 'cpu' ? '推断为 CPU 风扇（LHM: ' + f.name + '）' : undefined,
+      }));
+      const rows = hasFans ? fanRows : buildPowerRows(props.cpu, props.gpu, props.battery);
+      const hasRows = rows.length > 0;
       const fitRef = React.useRef(null);
       const [cap, setCap] = React.useState(4); // slots; 2 columns x rows that fit
-      const hasFans = ordered.length > 0;
       React.useEffect(() => {
         const el = fitRef.current;
         if (!el) return undefined;
@@ -560,23 +651,30 @@ window.__ModuleLoader__.load({
         }
         window.addEventListener('resize', measure);
         return () => window.removeEventListener('resize', measure);
-      }, [hasFans]);
-      const shown = ordered.slice(0, Math.max(0, cap));
+      }, [hasRows, hasFans]);
+      const shown = rows.slice(0, Math.max(0, cap));
+      const battery = props.battery || null;
+      const bState = battery ? batteryStateText(battery.state) : '';
+      let sub;
+      if (hasFans) sub = ordered.length + ' 个在转';
+      else if (battery && battery.level !== null && battery.level !== undefined) sub = '电池 ' + fmtPct(battery.level) + (bState ? ' · ' + bState : '');
+      else if (bState) sub = bState;
+      else sub = '无风扇 · 用电信息';
       return h('div', { className: 'sysmon-tile' },
         h('div', { className: 'sysmon-tile-head' },
-          h('span', { className: 'sysmon-tile-title' }, '风扇'),
-          h('span', { className: 'sysmon-tile-sub', title: ordered.length > shown.length ? ('共 ' + ordered.length + ' 个在转，按磁贴高度显示前 ' + shown.length + ' 个') : undefined }, ordered.length + ' 个在转')
+          h('span', { className: 'sysmon-tile-title' }, hasFans ? '风扇' : '电源'),
+          h('span', { className: 'sysmon-tile-sub', title: rows.length > shown.length ? ('共 ' + rows.length + ' 项，按磁贴高度显示前 ' + shown.length + ' 项') : undefined }, sub)
         ),
-        hasFans
+        hasRows
           ? h('div', { className: 'sysmon-fan-fit', ref: fitRef },
               h('div', { className: 'sysmon-fan-grid' },
-                shown.map((f, i) => h('div', { key: f.kind + '-' + (f.name || i), className: 'sysmon-fan' },
-                  h('span', { className: 'sysmon-fan-k', title: f.kind === 'cpu' ? '推断为 CPU 风扇（LHM: ' + f.name + '）' : undefined }, f.kind === 'cpu' ? 'CPU 风扇' : f.name),
-                  h('span', { className: 'sysmon-fan-v' }, Math.round(f.rpm) + ' rpm')
+                shown.map((r, i) => h('div', { key: r.key || i, className: 'sysmon-fan', title: r.title || undefined },
+                  h('span', { className: 'sysmon-fan-k', title: r.kTitle || undefined }, r.k),
+                  h('span', { className: 'sysmon-fan-v' }, r.v)
                 ))
               )
             )
-          : h('div', { className: 'sysmon-muted' }, '没有在转的风扇')
+          : h('div', { className: 'sysmon-muted' }, '没有风扇，也没有可用的电池/功耗数据')
       );
     });
 
@@ -880,9 +978,9 @@ window.__ModuleLoader__.load({
           sys && sys.ok === false ? h('div', { className: 'sysmon-notice' }, sys.error || 'LibreHardwareMonitor 不可用') : null,
           sys && sys.ok ? h('div', { className: 'sysmon-sgrid' },
             h(CpuTile, { cpu: sys.cpu }),
-            h(MemTile, { ram: sys.ram }),
-            h(GpuTile, { gpu: sys.gpu }),
-            h(FanTile, { fans: sys.fans, gpuFan: sys.gpu ? sys.gpu.fan : null }),
+            h(MemTile, { ram: sys.ram, vmem: sys.vmem || null }),
+            h(GpuTile, { gpu: sys.gpu, ram: sys.ram || null }),
+            h(FanTile, { fans: sys.fans, gpuFan: sys.gpu ? sys.gpu.fan : null, battery: sys.battery || null, cpu: sys.cpu || null, gpu: sys.gpu || null }),
             h(DiskTile, { disks: sys.disks }),
             h(NetTile, { network: sys.network || null, nics: sys.nics })
           ) : (sys ? null : h('div', { className: 'sysmon-empty' }, loading ? '正在读取…' : '系统数据暂不可用'))
