@@ -95,6 +95,8 @@ PR 合并后 awesome-dsh-plugin 网站会自动重建，内置插件市场的目
 
 **本次提交记录（2026-12-27）**：fork `OceanWHO/awesome-dsh-plugin`，分支 `add-oceanwho-dsh-sysmon-plus`；该分支基于 upstream main `24352479c91a24c27148a5713b40849c96124604`，commit `68771790ea4ef9377636fea4343cb60b5911efed` 只新增 1 个文件；PR **#27094** <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27094>，`check` CI **SUCCESS**、mergeable MERGEABLE、mergeState CLEAN，尚无 label——等待维护者审核合并。
 
+**2026-12-27 晚更新（v1.3.1）**：发布 v1.3.1 后已将条目 tarball 链接更新为 v1.3.1（fork 分支新 commit `2ea7e09aee5fa145132f9a609430bda99480f84d`，仍只改 `data/plugins/OceanWHO__dsh-sysmon-plus.yml` 的 tarball URL）；PR 描述同步为 v1.3.1；重跑 `check` CI **SUCCESS**、mergeable MERGEABLE、mergeState **CLEAN**、无 label。PR head = `2ea7e09…`。
+
 ### 2.4 审核看点
 
 - 源码是否真的做了描述里写的事（会话磁贴、模型 TPS、LHM 传感器、温度芯片、`install.ps1` 自动 LHM）；
