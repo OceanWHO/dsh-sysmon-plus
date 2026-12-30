@@ -96,7 +96,7 @@ PR 合并后 awesome-dsh-plugin 网站会自动重建，内置插件市场的目
 
 **提交与合并记录（2026-12-27）**：fork `OceanWHO/awesome-dsh-plugin`，分支 `add-oceanwho-dsh-sysmon-plus`，基于 upstream main `24352479…`。PR **#27094**：commit `68771790…` 新增 `data/plugins/OceanWHO__dsh-sysmon-plus.yml`，后续 commit `2ea7e09…` 将 tarball 更新到 v1.3.1。**2026-12-27T19:50:33Z 被 fkysly 合并**（merge commit `4ad7165f306f130b90ec8c222d8c1e29b4140388`）。维护者合并后追加 disclosure：en/zh description 注明 “registers HTTP routes without DSH route admission / 注册了未接入 DSH 路由准入的 HTTP 路由”（`engines.dsh` undeclared）。
 
-**2026-12-30 后续更新（v1.3.2）**：合并后 main 的 tarball 仍为 v1.3.1。PR **#28159** <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/28159>，分支 `update-oceanwho-dsh-sysmon-plus-1.3.2`（基于当时 main `48602f4e…`），commit `58d0a9e21c6b0b7664c2b2f89952cd2dd58971fb` **只改 tarball** v1.3.1 → v1.3.2；实现改动是 v1.3.2 会话真实 running 状态；完整保留维护者追加的 description。写入时 PR OPEN/MERGEABLE；`check` CI 为 IN_PROGRESS（GitHub Actions 当时较慢）。合并后网站/catalog 自动更新。
+**2026-12-30 后续更新（v1.3.2）**：合并后 main 的 tarball 仍为 v1.3.1。PR **#28159** <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/28159>，分支 `update-oceanwho-dsh-sysmon-plus-1.3.2`（基于当时 main `48602f4e…`），commit `58d0a9e21c6b0b7664c2b2f89952cd2dd58971fb` **只改 tarball** v1.3.1 → v1.3.2；实现改动是 v1.3.2 会话真实 running 状态；完整保留维护者追加的 description。PR 当前 OPEN/MERGEABLE、mergeState CLEAN；`check` CI **COMPLETED / SUCCESS**（2026-12-30）。合并后网站/catalog 自动更新。
 
 ### 2.4 审核看点
 
