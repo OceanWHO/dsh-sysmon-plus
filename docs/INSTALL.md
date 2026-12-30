@@ -160,10 +160,10 @@ Select-String "$env:LOCALAPPDATA\Programs\LibreHardwareMonitor\LibreHardwareMoni
 
 ### 4.2 手动装插件
 
-- 从 GitHub/Gitee Release 下载 `dsh-sysmon-plus-1.3.1.tgz` 后：
+- 从 GitHub/Gitee Release 下载 `dsh-sysmon-plus-1.3.2.tgz` 后：
 
   ```powershell
-  dsh plugin --profile desktop add file:C:/Users/<你>/.dsh/dsh-sysmon-plus-1.3.1.tgz
+  dsh plugin --profile desktop add file:C:/Users/<你>/.dsh/dsh-sysmon-plus-1.3.2.tgz
   ```
 
 - 或直接装 git 仓库：
@@ -199,7 +199,7 @@ Remove-Item "$env:LOCALAPPDATA\Programs\LibreHardwareMonitor" -Recurse -Force
 | DSH 左侧栏仍无入口 | 重启 DSH NEXT（host 需重新加载）；确认 `%USERPROFILE%\.dsh\profiles\desktop\package.json` 的 dependencies 有 `dsh-sysmon-plus` |
 | 系统磁贴全空、温度 `🌡 —` | `/data.json` 没回来：LHM 没跑或被关；重新运行安装脚本（它检测到不健康会复用已有安装并启动） |
 | 共享显存 `—` | 非 Windows 或 CIM 性能计数器不可用；不影响专用显存 |
-| 页面风格旧 / 没有新列 | DSH NEXT 可能只热更新了客户端；重启 DSH NEXT；确认 profile 里 `dsh-sysmon-plus` 的 `package.json` version 为 1.3.1 |
+| 页面风格旧 / 没有新列 | DSH NEXT 可能只热更新了客户端；重启 DSH NEXT；确认 profile 里 `dsh-sysmon-plus` 的 `package.json` version 为 1.3.2 |
 | 想从其他位置读 LHM | 设置环境变量 `DSH_SYSMON_LHM_URL=http://127.0.0.1:<port>/data.json` 后重启 DSH |
 | UAC 取消 / 提权失败 | 用管理员 PowerShell 运行同一命令；或先手动装好 LHM 再 `install.ps1 -SkipLhm` |
 

@@ -16,6 +16,7 @@ DeepSeek Harness（DSH）的本地监测插件。在侧边栏新增「系统监�
 ## 亮点
 
 - **会话活动**：2 行 × 3 列磁贴；运行中状态呼吸灯；可按活跃时间 / 上下文 / 模型用时 / Token / 费用排序；点击磁贴跳转会话。
+- **真实运行状态（1.3.2）**：会话的「运行中」优先取 DSH 的 `uiSession.sessionStatus.running`（与会话列表动态指示同源）——执行后台任务时也正确显示「运行中」，不再只靠文件 mtime 推断；运行中的子智能体（runningSubagentCount>0）也会计入父会话活跃。
 - **模型汇总**：按模型汇总 Token、费用、上下文、模型用时，并计算 **最大 TPS / 平均 TPS**。
 - **系统资源**：CPU（负载、温度、功耗、每核负载色块）、内存（已用/空闲 + 每条 DIMM 温度条）、
   GPU（温度、功耗、**专用显存 + 共享显存** 两条进度条）、风扇（CPU 风扇→GPU 风扇→系统风扇）、
@@ -124,8 +125,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -LhmZip D:\Dow
 
 | 环境 | Profile | 状态 |
 |---|---|---|
-| DSH NEXT 2.0.29-next · kernel 0.3.0-rc.3 | `desktop` | **1.3.1 实机验证**（本文主要目标） |
-| DSH Desktop 2.0.18 · kernel 0.2.1-rc.2 | `web` | 1.0.3 时完整验证；1.1.x 沿用同一 slot API，未在旧版复测 |
+| DSH NEXT 2.0.29-next · kernel 0.3.0-rc.3 | `desktop` | **1.3.2 实机验证**（本文主要目标） |
+| DSH Desktop 2.0.18 · kernel 0.2.1-rc.2 | `web` | 1.0.3 时完整验证；1.1.x 沿用同一 slot API，未在旧版复测；1.3.2 起依赖 `uiSession.sessionStatus`，旧版未验证 |
 
 - 插件是 ESM（`"type":"module"`），无额外 npm 依赖；使用原生 `fetch`、`node:child_process`（仅 Windows 共享显存）。
 - 布局用了 CSS 容器查询 / `color-mix` / `cqh`，需要较新的 Chromium（DSH NEXT 2.0.29 自带满足）。
@@ -147,7 +148,7 @@ dsh-sysmon-plus/
 ├─ package.json          npm 包描述（dsh.bundle / dsh.client）
 ├─ install.ps1           Windows 一键安装：LHM + 插件
 ├─ docs/                 安装 / 截图 / 发布说明
-├─ CHANGELOG.md          版本历史（当前 1.3.1）
+├─ CHANGELOG.md          版本历史（当前 1.3.2）
 └─ LICENSE               MIT（LHM 是独立的 MPL-2.0 项目，本仓库不打包 LHM 二进制）
 ```
 
@@ -195,7 +196,7 @@ Remove-Item "$env:LOCALAPPDATA\Programs\LibreHardwareMonitor" -Recurse -Force
 
 ## 更新日志
 
-见 [CHANGELOG.md](CHANGELOG.md)。当前 **1.3.1**（2026-12-27）：**切回系统监测秒开**——Client 保留上次快照立即显示、Host 对 PowerShell 辅助数据与会话扫描做 stale-while-revalidate；加载态不再白等。此前 1.3.0：**跨硬件自适应**——无 DIMM 温度显示虚拟内存、无风扇显示电源/电池与 CPU/GPU 功耗、
+见 [CHANGELOG.md](CHANGELOG.md)。当前 **1.3.2**（2026-12-30）：**真实运行状态**——会话「运行中」改用 DSH 权威 `uiSession.sessionStatus.running`，后台任务进行中不再误判为空闲；纯 Client 改动，热更新即可。此前 1.3.1：切回系统监测秒开（快照缓存 + host SWR）；1.3.0：**跨硬件自适应**——无 DIMM 温度显示虚拟内存、无风扇显示电源/电池与 CPU/GPU 功耗、
 Intel 集显用频率/共享显存/系统内存补位（传感器不足时磁贴不再空白）。此前 1.2.1：修复长时间未打开后的加载空态；
 1.2.0：更名为 **dsh-sysmon-plus** 并发布到 GitHub。
 

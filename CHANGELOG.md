@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.2 — 2026-12-30（真实运行状态：后台任务运行中不再被误判为不活跃）
+
+- **现象**：会话在执行后台任务时，DSH 会话列表名称前的动态状态仍在转，但本插件的会话磁贴显示「在线/空闲」而非「运行中」。
+- **根因**：host `collectSessions` 的 `running = isLive && lastActivity(mtime) 在 30 秒内`；后台任务不写会话文件时 mtime 很旧，因此被误判。
+- **修复（纯 client）**：`inject` 增加 `sessions` + `uiSession` + `uiSession.sessionStatus`；Panel 通过 slot 标准 prop `useSessionStatus(s => s)` 读取 DSH 的权威状态表
+  （与会话列表/workspace tree 同一来源：Host Session list baselines + `api-session/status` events），并在渲染 tiles 前用 `status.running ?? summary.running` 覆盖 host 的 mtime 推断；
+  同时用 `useSessions` 读 `projectionsBySession[parent].values.subagentCatalog`，若有 running 的子智能体，也把父会话视为「运行中」（对齐列表的 `runningSubagentCount > 0`）。
+  running=true 时也补 `live=true`（保持 LIVE 芯片）。没有该状态值时仍回退原 host `s.running`。未改 host，无需重启。
+- 测试：新增 6 项 PASS（status true 覆盖 host false→「运行中」；status false 覆盖旧 mtime true；无 hook 回退 host 值；running 子智能体→父会话运行中；summary.running 回退），加上之前 26 项渲染测试共 32 项全 PASS。
+- 兼容性：依赖 DSH 提供 `uiSession.sessionStatus`（DSH NEXT 2.0.29-next 实测）；旧 DSH Desktop 2.0.18 未验证。
+
 ## 1.3.1 — 2026-12-27（切回系统监测秒开：上次快照缓存 + host stale-while-revalidate）
 
 - **现象**：长时间停留其他会话后再切回「系统监测」，每次 Panel 重挂载都从 `snap=null` 开始，要等 1s 左右才出数据。

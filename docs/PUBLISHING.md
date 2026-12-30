@@ -1,7 +1,7 @@
 # 发布与上架（维护者）
 
 - 仓库：<https://github.com/OceanWHO/dsh-sysmon-plus>
-- 当前版本：**1.3.1**（2026-12-27）
+- 当前版本：**1.3.2**（2026-12-30）
 - 发布账号：`OceanWHO`（已在本机 `gh auth login`，active account）
 - 仓库为公开仓库，默认分支 `main`。
 
@@ -67,7 +67,7 @@ category: ui
 description:
   en: DSH monitoring dashboard with session activity tiles, per-model throughput (TPS), LibreHardwareMonitor system sensors (CPU, GPU, memory, fans, disks, network), and a session-header temperature chip.
   zh: DSH 系统与项目监测页：会话活动磁贴、按模型的吞吐（TPS）统计、LibreHardwareMonitor 系统传感器（CPU、GPU、内存、风扇、硬盘、网络）以及会话标题栏温度条。
-tarball: https://github.com/OceanWHO/dsh-sysmon-plus/releases/download/v1.3.1/dsh-sysmon-plus-1.3.1.tgz
+tarball: https://github.com/OceanWHO/dsh-sysmon-plus/releases/download/v1.3.2/dsh-sysmon-plus-1.3.2.tgz
 ```
 
 可选字段：本次用了 `tarball`（提交 PR 时固定 tag v1.3.0；发布 1.3.1 后已把 PR 分支内链接更新为 v1.3.1，仍钉 tag）；`icon` 未提供（市场回退作者头像）。以后若要加图标需要 GitHub 托管的 png/jpg/webp 直链。

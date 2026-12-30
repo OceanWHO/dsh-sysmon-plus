@@ -855,6 +855,12 @@ window.__ModuleLoader__.load({
       const [updatedAt, setUpdatedAt] = React.useState(() => (panelCache ? panelCache.updatedAt : 0));
       const [reloadTick, setReloadTick] = React.useState(0);
 
+      // DSH's authoritative per-Session running state (the same table the workspace session list uses).
+      // It comes from Host Session list baselines + `api-session/status` events, so a background task that
+      // keeps the Agent running without touching session files is still shown as 运行中 here.
+      const liveStatuses = typeof props.useSessionStatus === 'function' ? props.useSessionStatus((s) => s) : null;
+      const liveSessionList = typeof props.useSessions === 'function' ? props.useSessions((s) => s) : null;
+
       React.useEffect(() => {
         let alive = true;
         let inflight = null;
@@ -905,7 +911,28 @@ window.__ModuleLoader__.load({
       const sessionFailed = !!(sessions && sessions.ok === false);
       const all = sessions && sessions.list ? sessions.list : [];
       const sorted = all.slice().sort((a, b) => sortValue(b, sortKey) - sortValue(a, sortKey));
-      const tiles = sorted.slice(0, TILE_LIMIT);
+      // Override the host's mtime-based guess with DSH's real running state when available.
+      // Same inputs as the workspace session rows: sessionStatus.running, sessions list summary.running,
+      // and running subagents (runningSubagentCount > 0 makes the row show its ongoing indicator too).
+      const tiles = sorted.slice(0, TILE_LIMIT).map((s) => {
+        const st = liveStatuses && typeof liveStatuses.get === 'function' ? liveStatuses.get(s.id) : null;
+        const summary = liveSessionList && liveSessionList.byId ? liveSessionList.byId[s.id] : null;
+        const fromDsh = st && st.running !== undefined ? st.running : (summary && summary.running !== undefined ? summary.running : undefined);
+        let running = fromDsh === undefined ? s.running === true : fromDsh === true;
+        if (!running && liveStatuses && liveSessionList && liveSessionList.projectionsBySession) {
+          const pj = liveSessionList.projectionsBySession[s.id];
+          const children = pj && pj.values ? pj.values.subagentCatalog : null;
+          if (Array.isArray(children)) {
+            for (const child of children) {
+              const cst = liveStatuses.get(child.id);
+              const crow = liveSessionList.byId ? liveSessionList.byId[child.id] : null;
+              const cr = cst && cst.running !== undefined ? cst.running : (crow ? crow.running : undefined);
+              if (cr === true) { running = true; break; }
+            }
+          }
+        }
+        return running === s.running ? s : Object.assign({}, s, { running: running, live: s.live || running });
+      });
       const costRate = (sessions && sessions.costRate) || 7.2;
       const costSymbol = (sessions && sessions.costSymbol) || '¥';
       // useMemo: keep group objects referentially stable so React.memo(ModelTile) can skip
@@ -1011,7 +1038,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots'],
+      inject: ['slots', 'sessions', 'uiSession', 'uiSession.sessionStatus'],
       apply(ctx) {
         // Jump to a session: uiWorkspace.openSession(sessionId) is the client
         // navigation entry (same call the sidebar / multi-tenant plugin use).
